@@ -34,6 +34,8 @@ public:
   bool make_move(Move move);
   bool undo_move();
   PositionStatus check_position();
+  void set_castling_right(uint8_t);
+  void set_side_to_play(PieceColor color);
 
 private:
   friend MoveList generate_legal_moves(Position &position);

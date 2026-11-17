@@ -41,13 +41,23 @@ void Position::remove_piece(int square) {
   board[square] = NO_PIECE_TYPE;
 }
 
-void Position::update_hash(bool is_white) {
-  // editing the zobrist hash key
-  if (!is_white) {
+void Position::set_castling_right(uint8_t right) {
+  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
+
+  if (WHITE_KING_SIDE & right) castling_rights |= WHITE_KING_SIDE;
+  if (WHITE_QUEEN_SIDE & right) castling_rights |= WHITE_QUEEN_SIDE;
+  if (BLACK_KING_SIDE & right) castling_rights |= BLACK_KING_SIDE;
+  if (BLACK_QUEEN_SIDE & right) castling_rights |= BLACK_QUEEN_SIDE;
+
+  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
+}
+
+void Position::set_side_to_play(PieceColor color) {
+  if (color == BLACK) {
     hash_key ^= ZOBRIST_KEYS.side_key;
-  }
-  if (en_passant_square != -1) {
-    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+    side_to_move = BLACK;
+  } else {
+    side_to_move = WHITE;
   }
 }
 
@@ -74,6 +84,8 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
   } else {
     en_passant_square = -1;
   }
+
+  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
 
   // Checking for King Special Moves
   if (piece_type == KING) {
@@ -115,6 +127,8 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
     if (target_square == SQ_H8) castling_rights &= ~BLACK_KING_SIDE;
     if (target_square == SQ_A8) castling_rights &= ~BLACK_QUEEN_SIDE;
   }
+
+  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
 }
 
 PositionStatus Position::check_position() {
@@ -145,7 +159,6 @@ bool Position::make_move(Move move) {
   const int target_square = move.target_square();
   const int index = board[move.square()];
   PieceColor piece_color = static_cast<PieceColor>(index >= 6 ? BLACK : WHITE);
-  bool is_white = piece_color == WHITE;
 
   half_moves += 1;
   if (board[target_square] != NO_PIECE_TYPE) {
@@ -159,13 +172,23 @@ bool Position::make_move(Move move) {
     piece_type = static_cast<PieceType>(move.extra() + 1);
   }
 
+  hash_key ^= ZOBRIST_KEYS.side_key;
+  // removes the old enpassant_square
+  if (en_passant_square != -1) {
+    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+  }
+
   make_special_move(move, index, info);
+
+  // assign the new one;
+  if (en_passant_square != -1) {
+    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+  }
 
   remove_piece(target_square);
   remove_piece(start_square);
   place_piece(piece_type, piece_color, target_square);
 
-  update_hash(is_white);
   hash_history.push_back(hash_key);
 
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;

@@ -1,5 +1,6 @@
 #include <charconv>
 #include <chess/core/position.h>
+#include <chess/core/zobrist_hash.h>
 #include <iostream>
 #include <string_view>
 
@@ -34,20 +35,21 @@ Position parse_fen(std::string_view fen) {
       position.place_piece(piece_type, piece_color, square++);
     }
   }
-  position.side_to_move = special[0] == 'w' ? WHITE : BLACK;
+  special[0] == 'w' ? position.set_side_to_play(WHITE) : position.set_side_to_play(BLACK);
 
   const size_t active_end = fen.find(' ', first_space + 1);
   const size_t castling_end = fen.find(' ', active_end + 1);
   const std::string_view castling = fen.substr(active_end + 1, castling_end - active_end - 1);
 
   position.castling_rights = 0;
+  position.hash_key ^= ZOBRIST_KEYS.castling_keys[position.castling_rights];
 
   for (char right : castling) {
     switch (right) {
-    case 'K': position.castling_rights |= WHITE_KING_SIDE; break;
-    case 'Q': position.castling_rights |= WHITE_QUEEN_SIDE; break;
-    case 'k': position.castling_rights |= BLACK_KING_SIDE; break;
-    case 'q': position.castling_rights |= BLACK_QUEEN_SIDE; break;
+    case 'K': position.set_castling_right(WHITE_KING_SIDE); break;
+    case 'Q': position.set_castling_right(WHITE_QUEEN_SIDE); break;
+    case 'k': position.set_castling_right(BLACK_KING_SIDE); break;
+    case 'q': position.set_castling_right(BLACK_QUEEN_SIDE); break;
     }
   }
 
@@ -56,11 +58,13 @@ Position parse_fen(std::string_view fen) {
   position.en_passant_square = -1;
   if (ep != "-") {
     position.en_passant_square = (ep[1] - '1') * 8 + (ep[0] - 'a');
+    position.hash_key ^= ZOBRIST_KEYS.ep_keys[position.en_passant_square % 8];
   }
 
   const size_t halfmove_end = fen.find(' ', ep_end + 1);
   const std::string_view halfmove = fen.substr(ep_end + 1, halfmove_end - ep_end + 1);
 
   std::from_chars(halfmove.data(), halfmove.data() + halfmove.size(), position.half_moves);
+  position.hash_history.push_back(position.hash_key);
   return position;
 }
