@@ -25,10 +25,7 @@ MoveList generate_legal_moves(Position &position) {
   generate_pseudo_legal_moves(position, psuedo_moves);
 
   for (const Move move : psuedo_moves) {
-    if (!position.make_move(move)) {
-      position.undo_move();
-      continue;
-    }
+    if (!position.make_move(move)) continue;
 
     legal_moves.push_back(move);
 

@@ -37,22 +37,21 @@ bool BoardGraphics::load_skins(const string &board_skin, const string &piece_ski
 
 void BoardGraphics::draw_board(RenderWindow &window, Texture &board_texture) {
   Sprite square_sprite(board_texture);
-  for (int square = SQ_A1; square <= SQ_H8; square++) {
-    int col = get_file(square);
-    int rank = get_rank(square);
-    int texture_tile_size = board_texture.getSize().x / 8;
-
-    square_sprite.setTextureRect(IntRect({col * texture_tile_size, (rank)*texture_tile_size}, {texture_tile_size, texture_tile_size}));
-
-    square_sprite.setPosition({static_cast<float>(tile_size * col), static_cast<float>(tile_size * rank)});
-    window.draw(square_sprite);
+  const int texture_tile_size = board_texture.getSize().x / 8;
+  for (int rank = 0; rank < 8; rank++) {
+    for (int file = 0; file < 8; file++) {
+      square_sprite.setTextureRect(IntRect({file * texture_tile_size, rank * texture_tile_size}, {texture_tile_size, texture_tile_size}));
+      square_sprite.setPosition({static_cast<float>(tile_size * file), static_cast<float>(tile_size * rank)});
+      window.draw(square_sprite);
+    }
   }
 }
 
 Sprite BoardGraphics::create_piece_sprite(Texture &piece_texture, int square) {
-  int rank = inverse ? 7 - get_rank(square) : get_rank(square);
-  int col = get_file(square);
-
+  const int rank = get_rank(square);
+  const int file = get_file(square);
+  const int screen_file = inverse ? 7 - file : file;
+  const int screen_rank = inverse ? rank : 7 - rank;
   Sprite piece_sprite(piece_texture);
 
   float scale_x = (tile_size / piece_texture.getSize().x) * piece_scale;
@@ -63,21 +62,25 @@ Sprite BoardGraphics::create_piece_sprite(Texture &piece_texture, int square) {
   float offset_x = (tile_size - (piece_texture.getSize().x * scale_x)) / 2.0f;
   float offset_y = (tile_size - (piece_texture.getSize().y * scale_y)) / 2.0f;
 
-  piece_sprite.setPosition({static_cast<float>(tile_size * col) + offset_x, static_cast<float>(tile_size * (7 - rank)) + offset_y});
+  piece_sprite.setPosition(
+      {static_cast<float>(tile_size * screen_file) + offset_x, static_cast<float>(tile_size * screen_rank) + offset_y});
   return piece_sprite;
 }
 
-void BoardGraphics::draw_square(RenderWindow &window, int target_square) {
+void BoardGraphics::draw_square(RenderWindow &window, int target_square, sf::Color color) {
   RectangleShape square(Vector2f(tile_size, tile_size));
   const int file = target_square % 8;
-  const int rank = inverse ? 7 - (target_square / 8) : (target_square / 8);
-  square.setPosition({tile_size * file, tile_size * (7 - rank)});
-  square.setFillColor(sf::Color{65, 105, 225, 200});
+  const int rank = target_square / 8;
+  const int screen_file = inverse ? 7 - file : file;
+  const int screen_rank = inverse ? rank : 7 - rank;
+  square.setPosition({tile_size * screen_file, tile_size * screen_rank});
+  square.setFillColor(color);
   square.setSize({tile_size, tile_size});
   window.draw(square);
 }
 
 void BoardGraphics::run_loop(Game &game, Engine &engine) {
+  std::optional<Move> last_move_made;
   std::future<std::optional<Move>> engine_future;
   bool engine_searching = false;
   sf::Clock ai_wait_clock;
@@ -88,11 +91,13 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
   optional<int> dragged_square;
   Vector2i drag_position{};
 
-  auto square_at = [this, &game](Vector2i pixel) -> optional<int> {
+  auto square_at = [this](Vector2i pixel) -> optional<int> {
     if (pixel.x < 0 || pixel.x >= static_cast<int>(screen_size) || pixel.y < 0 || pixel.y >= static_cast<int>(screen_size)) return nullopt;
-    const int col = pixel.x / static_cast<int>(tile_size);
-    const int rank = game.player_color == WHITE ? 7 - (pixel.y / static_cast<int>(tile_size)) : (pixel.y / static_cast<int>(tile_size));
-    return get_square(col, rank);
+    const int screen_file = pixel.x / static_cast<int>(tile_size);
+    const int screen_rank = pixel.y / static_cast<int>(tile_size);
+    const int file = inverse ? 7 - screen_file : screen_file;
+    const int rank = inverse ? screen_rank : 7 - screen_rank;
+    return get_square(file, rank);
   };
 
   while (window.isOpen()) {
@@ -107,7 +112,6 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
         if (!(Mouse::isButtonPressed(Mouse::Button::Left))) continue;
 
         const auto square = square_at(press->position);
-
         if (!(square)) continue;
         if (!(game.position.board[*square] != NO_PIECE_TYPE)) continue;
         PieceColor piece_color = game.position.board[*square] >= 6 ? BLACK : WHITE;
@@ -117,12 +121,12 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
         }
       }
 
-      if (const auto *key_press = event->getIf<Event::KeyPressed>()) {
+      /*if (const auto *key_press = event->getIf<Event::KeyPressed>()) {
         if (key_press->code == sf::Keyboard::Key::R && !engine_searching) {
           game.position.undo_move();
           ai_wait_clock.restart();
         }
-      }
+      }*/
 
       if (const auto *moved = event->getIf<Event::MouseMoved>()) drag_position = moved->position;
 
@@ -149,6 +153,7 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
             }
 
             game.position.make_move(matching_moves[chosen_piece]);
+            last_move_made = matching_moves[chosen_piece];
             cout << "hash: " << hex << game.position.hash_key
                  << ", castling_rights: " << static_cast<unsigned int>(game.position.castling_rights)
                  << ", side_to_move: " << game.position.side_to_move << dec << ", enpassant_square: " << game.position.en_passant_square
@@ -161,12 +166,28 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
     }
     window.clear();
     draw_board(window, board_texture);
+
+    optional<int> matching_squares[2];
+
     if (dragged_square) {
-      for (const auto move : generate_legal_moves(game.position)) {
+      for (const Move move : generate_legal_moves(game.position)) {
         if (!(dragged_square == move.square())) continue;
-        draw_square(window, move.target_square());
+        if (last_move_made) {
+          if (last_move_made->square() == move.target_square()) matching_squares[0] = move.target_square();
+          if (last_move_made->target_square() == move.target_square()) matching_squares[1] = move.target_square();
+        }
+        draw_square(window, move.target_square(), legal_moves_color);
       }
     }
+    if (last_move_made) {
+      if (!(matching_squares[0] == last_move_made->square())) {
+        draw_square(window, last_move_made->square(), last_move_color);
+      }
+      if (!(matching_squares[1] == last_move_made->target_square())) {
+        draw_square(window, last_move_made->target_square(), last_move_color);
+      }
+    }
+
     for (int square = SQ_A1; square <= SQ_H8; square++) {
       if (dragged_square == square) continue;
       int index = game.position.board[square];
@@ -198,6 +219,7 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
         if (!game.position.make_move(*move)) {
           std::cerr << "Engine move was rejected: " << move->to_string() << std::endl;
         }
+        last_move_made = *move;
       }
       engine_searching = false;
     }

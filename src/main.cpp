@@ -14,7 +14,7 @@ int main() {
   game.start();
   engine.ai_color = game.player_color == WHITE ? BLACK : WHITE;
   board_graphics.inverse = game.player_color == WHITE ? false : true;
-  Debugging::perft(game.position, 5);
+  // Debugging::perft(game.position, 7);
   std::thread board_thread([&]() { board_graphics.run_loop(game, engine); });
   board_thread.join();
   return 0;

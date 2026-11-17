@@ -20,10 +20,11 @@ class Position {
 public:
   uint8_t castling_rights = WHITE_KING_SIDE | WHITE_QUEEN_SIDE | BLACK_KING_SIDE | BLACK_QUEEN_SIDE;
   int half_moves = 0;
+  int ply = 0;
   int en_passant_square = -1;
   PositionStatus status = ONGOING;
 
-  int board[64] = {0};
+  int board[64] = {NO_PIECE_TYPE};
   U64 piece_boards[12] = {0};
   U64 occupancies[3] = {0};
   U64 hash_key = 0;
@@ -41,8 +42,6 @@ private:
   void clear();
   void place_piece(PieceType piece_type, PieceColor color, int square);
   void remove_piece(int square);
-  bool make_move_internal(Move move);
-  bool undo_move_internal();
   void update_hash(bool is_white);
   bool validate_move(Move &move, PieceColor piece_color, int index);
   void make_special_move(Move &move, int index, UndoInfo &info);

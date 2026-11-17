@@ -174,7 +174,11 @@ bool Position::make_move(Move move) {
   history.push_back(info);
 
   U64 king_bitboard = piece_boards[KING + piece_color * 6];
-  if (is_square_attacked(*this, pop_lsb(king_bitboard), side_to_move)) return false;
+  ply += 1;
+  if (is_square_attacked(*this, pop_lsb(king_bitboard), side_to_move)) {
+    undo_move();
+    return false;
+  };
   return true;
 }
 
@@ -218,5 +222,7 @@ bool Position::undo_move() {
 
   hash_key = hash_history.back();
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;
+
+  ply -= 1;
   return true;
 }
