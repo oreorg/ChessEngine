@@ -114,6 +114,7 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
         const auto square = square_at(press->position);
         if (!(square)) continue;
         if (!(game.position.board[*square] != NO_PIECE_TYPE)) continue;
+
         PieceColor piece_color = game.position.board[*square] >= 6 ? BLACK : WHITE;
         if (piece_color == game.player_color) {
           drag_position = press->position;
@@ -154,10 +155,12 @@ void BoardGraphics::run_loop(Game &game, Engine &engine) {
 
             game.position.make_move(matching_moves[chosen_piece]);
             last_move_made = matching_moves[chosen_piece];
-            cout << "hash: " << hex << game.position.hash_key
+
+            /*cout << "hash: " << hex << game.position.hash_key
                  << ", castling_rights: " << static_cast<unsigned int>(game.position.castling_rights)
                  << ", side_to_move: " << game.position.side_to_move << dec << ", enpassant_square: " << game.position.en_passant_square
-                 << endl;
+                 << endl;*/
+
             ai_wait_clock.restart();
           }
         }

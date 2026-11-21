@@ -67,7 +67,8 @@ void generate_pawn_moves(Position &position, MoveList &move_list) {
 
   add_moves(shift_forward(clear_first_step) & ~occupied, 2 * direction);
 
-  const U64 en_passant_square = 1ULL << position.en_passant_square;
+  const U64 en_passant_square =
+      position.en_passant_square >= SQ_A1 && position.en_passant_square <= SQ_H8 ? 1ULL << position.en_passant_square : 0ULL;
 
   U64 capture_one = is_white ? ((pawns & ~FILE_A) << 7) : ((pawns & ~FILE_H) >> 7);
   U64 capture_two = is_white ? ((pawns & ~FILE_H) << 9) : ((pawns & ~FILE_A) >> 9);

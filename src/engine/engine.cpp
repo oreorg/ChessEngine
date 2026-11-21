@@ -10,9 +10,12 @@
 #include <thread>
 #include <vector>
 
-int move_order_score(Position &position, Move move) {
+int Engine::move_order_score(Position &position, Move move, Move tt_move) {
   const int base_score = 100'000;
   int score = 0;
+  if (tt_move == move) {
+    score += base_score * 10;
+  }
   if (move.type() == PROMOTION) {
     score += base_score * 2 + get_piece_value(static_cast<PieceType>(move.extra() + 1));
   }
@@ -29,8 +32,18 @@ int move_order_score(Position &position, Move move) {
   return score;
 }
 
-int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched, std::vector<TTEntry> &worker_table) {
+int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched) {
+  if (stop_search.load(std::memory_order_relaxed)) return 0;
+
+  if ((nodes_searched & 2047ULL) == 0) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      stop_search.store(true, std::memory_order_relaxed);
+      return 0;
+    }
+  }
+
   ++nodes_searched;
+
   if (depth == 0) {
     const int score = evaluate(position);
     return position.side_to_move == WHITE ? score : -score;
@@ -39,30 +52,40 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
   const int alpha_original = alpha;
   const int beta_original = beta;
   const U64 key = position.hash_key;
-  const std::size_t index = key % worker_table.size();
-  const TTEntry &entry = worker_table[index];
+  const std::size_t index = key % global_tt.size();
+
+  const TTEntry &entry_original = TTEntry{global_tt[index].load(std::memory_order_relaxed)};
+  const TTBound tt_bound = entry_original.bound();
+  const int tt_score = entry_original.score();
+  const bool tt_hash_matches = entry_original.hash() == TTEntry::hash_signature(key);
+  const Move tt_move = tt_hash_matches ? entry_original.best_move() : Move{0, 0};
+
   int best_score = -MATE_SCORE;
   Move best_move{};
 
-  if (entry.valid && entry.hash_key == key && entry.depth >= depth) {
-    if (entry.bound == TTBound::EXACT) return entry.score;
-    if (entry.bound == TTBound::LOWER && entry.score >= beta) return entry.score;
-    if (entry.bound == TTBound::UPPER && entry.score <= alpha) return entry.score;
+  if (entry_original.depth() >= depth && tt_hash_matches) {
+    if (tt_bound == TTBound::EXACT) return tt_score;
+    if (tt_bound == TTBound::LOWER && tt_score >= beta) return tt_score;
+    if (tt_bound == TTBound::UPPER && tt_score <= alpha) return tt_score;
   }
 
   int score;
   bool has_legal_moves = false;
   MoveList legal_moves;
+
   generate_pseudo_legal_moves(position, legal_moves);
 
   std::sort(legal_moves.begin(), legal_moves.end(),
-            [&](Move a, Move b) { return move_order_score(position, a) > move_order_score(position, b); });
+            [&](Move a, Move b) { return move_order_score(position, a, tt_move) > move_order_score(position, b, tt_move); });
 
-  for (const auto move : legal_moves) {
+  for (size_t i = 0; i < legal_moves.size(); i++) {
+
+    const Move move = legal_moves[i];
     if (!position.make_move(move)) continue;
     has_legal_moves = true;
-    score = -negamax(position, depth - 1, -beta, -alpha, nodes_searched, worker_table);
+    score = -negamax(position, depth - 1, -beta, -alpha, nodes_searched);
     position.undo_move();
+    if (stop_search.load(std::memory_order_relaxed)) return 0;
 
     if (score > best_score) {
       best_score = score;
@@ -71,9 +94,10 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
 
     alpha = std::max(score, alpha);
 
-    if (alpha >= beta) {
-      worker_table[index] = {true, key, best_move, depth, best_score, TTBound::LOWER};
-      return best_score;
+    if (score >= beta) {
+      TTEntry entry = {key, best_move, best_score, depth, TTBound::LOWER};
+      global_tt[index].store(entry.get_data(), std::memory_order_relaxed);
+      return beta;
     }
   };
 
@@ -81,77 +105,123 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
     U64 king = position.piece_boards[KING + position.side_to_move * 6];
     PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
 
-    const int terminal_score = is_square_attacked(position, pop_lsb(king), opponent) ? -MATE_SCORE + (MAX_DEPTH - depth) : 0;
-    worker_table[index] = {true, key, Move{}, depth, terminal_score, TTBound::EXACT};
+    int terminal_score = is_square_attacked(position, pop_lsb(king), opponent) ? -MATE_SCORE + (MAX_DEPTH - depth) : 0;
+    TTEntry entry = {key, best_move, terminal_score, depth, TTBound::EXACT};
+    global_tt[index].store(entry.get_data(), std::memory_order_relaxed);
     return terminal_score;
   }
 
   // clang-format off
-    const TTBound bound = best_score <= alpha_original ? TTBound::UPPER :
-                          best_score >= beta_original  ? TTBound::LOWER :
-                                                         TTBound::EXACT;
+  const TTBound bound = best_score <= alpha_original ? TTBound::UPPER :
+                        best_score >= beta_original  ? TTBound::LOWER :
+                                                       TTBound::EXACT ;
   // clang-format on
+  TTEntry entry = {key, best_move, best_score, depth, bound};
+  global_tt[index].store(entry.get_data(), std::memory_order_relaxed);
 
-  worker_table[index] = {true, key, best_move, depth, best_score, bound};
-
-  return best_score;
+  return alpha;
 }
 
 std::optional<Move> Engine::find_best_move(Position &position) {
+  stop_search.store(false, std::memory_order_relaxed);
   MoveList legal_moves;
   generate_pseudo_legal_moves(position, legal_moves);
 
   int alpha = -MATE_SCORE;
   int beta = MATE_SCORE;
-  Move best_move = Move(0, 0);
-
   std::vector<std::thread> workers = {};
-  std::vector<Move> moves(legal_moves.begin(), legal_moves.end());
-  std::vector<int> scores(moves.size(), std::numeric_limits<int>::lowest());
 
-  const size_t workers_count = std::min(device_threads, moves.size());
+  const size_t workers_count = std::min(device_threads, legal_moves.size());
   std::vector<U64> worker_nodes(workers_count, 0);
-  std::vector<std::vector<TTEntry>> worker_tables(workers_count, std::vector<TTEntry>(tt_size / sizeof(TTEntry)));
+  std::vector<SearchResult> search_results(workers_count);
 
-  int best_score = std::numeric_limits<int>::lowest();
+  SearchResult best_search;
 
-  auto start = std::chrono::high_resolution_clock::now();
-  std::atomic<size_t> next_move{0};
+  auto start = std::chrono::steady_clock::now();
+
+  deadline = start + MAX_SEARCH_TIME;
+
   for (size_t worker = 0; worker < workers_count; worker++) {
     workers.emplace_back([&, worker]() {
-      auto &tt = worker_tables[worker];
-      while (true) {
-        const auto i = next_move.fetch_add(1);
-        if (i >= moves.size()) break;
+      Position worker_position = position;
+      std::chrono::steady_clock::duration previous_iteration_time{};
+      for (int depth = 1;; depth++) {
 
-        Position worker_position = position;
-        if (!worker_position.make_move(moves[i])) continue;
+        auto local_start = std::chrono::steady_clock::now();
+        int local_best_score = std::numeric_limits<int>::lowest();
+        Move local_best_move{0, 0};
 
-        scores[i] = -negamax(worker_position, MAX_DEPTH - 1, -beta, -alpha, worker_nodes[worker], tt);
+        bool completed_depth = true;
+
+        for (size_t i = 0; i < legal_moves.size(); i += 1) {
+          Move move = legal_moves[i];
+
+          if (stop_search.load(std::memory_order_relaxed)) {
+            completed_depth = false;
+            break;
+          }
+          if (!worker_position.make_move(move)) continue;
+          const int score = -negamax(worker_position, depth - 1, -beta, -alpha, worker_nodes[worker]);
+          worker_position.undo_move();
+
+          if (stop_search.load(std::memory_order_relaxed)) {
+            completed_depth = false;
+            break;
+          }
+
+          if (score > local_best_score) {
+            local_best_score = score;
+            local_best_move = move;
+          }
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const auto iteration_time = now - local_start;
+        search_results[worker].last_iteration_time = std::chrono::duration_cast<std::chrono::milliseconds>(iteration_time).count();
+
+        if (completed_depth) {
+          search_results[worker].best_score = local_best_score;
+          search_results[worker].best_move = local_best_move;
+          search_results[worker].depth = depth;
+        }
+
+        if (!completed_depth) break;
+
+        if (previous_iteration_time > std::chrono::steady_clock::duration::zero()) {
+          const double growth =
+              std::max(1.0, static_cast<double>(iteration_time.count()) / static_cast<double>(previous_iteration_time.count()));
+          const auto expected_time = iteration_time * growth * 1.2;
+          if (expected_time >= deadline - now) break;
+        }
+
+        previous_iteration_time = iteration_time;
+        if (now >= deadline) {
+          break;
+        }
       }
     });
   }
-
   for (auto &worker : workers) {
     worker.join();
   }
+
+  std::sort(search_results.begin(), search_results.end(), [](SearchResult a, SearchResult b) { return a.best_score > b.best_score; });
+
+  best_search = search_results[0];
+  int best_score = best_search.best_score;
+  Move best_move = best_search.best_move;
+  int depth = best_search.depth;
+
+  if (search_results[0].best_move == Move{0, 0}) return std::nullopt;
+
   U64 nodes_searched = 0;
   for (const U64 nodes : worker_nodes) {
     nodes_searched += nodes;
   }
 
-  for (size_t i = 0; i < scores.size(); i++) {
-    if (scores[i] > best_score) {
-      best_score = scores[i];
-      best_move = moves[i];
-    }
-  }
-
-  if (best_score == std::numeric_limits<int>::lowest()) return std::nullopt;
-  auto end = std::chrono::high_resolution_clock::now();
+  auto end = std::chrono::steady_clock::now();
   auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-  std::cout << "best score: " << best_score << ", best move: " << best_move.to_string() << ", positions searched: " << nodes_searched
-            << ", time taken: " << duration << " ms" << std::endl;
+  std::cout << "best score: " << best_score << ", best move: " << best_move.to_string() << ", depth: " << depth
+            << ", positions searched: " << nodes_searched << ", time: " << duration << " ms" << std::endl;
 
-  return best_move;
+  return search_results[0].best_move;
 }

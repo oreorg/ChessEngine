@@ -16,10 +16,12 @@ private:
 public:
   constexpr Move() = default;
 
+  constexpr void set_data(uint16_t data_to_set) { data = data_to_set; }
+
   constexpr Move(int square, int target, MoveType type = NORMAL, int extra = -1) {
     data = (square & 0x3F) | (target & 0x3F) << 6 | (static_cast<int>(type) & 0x3) << 12 | (extra & 0x3) << 14;
   }
-  constexpr int square() const { return data & (0x3f); }
+  constexpr int square() const { return data & 0x3f; }
 
   constexpr int target_square() const { return (data >> 6) & 0x3f; }
 
@@ -27,21 +29,35 @@ public:
 
   constexpr int extra() const { return (data >> 14) & 0x3; }
   std::string to_string() const { return convert_index_to_notation(square()) + convert_index_to_notation(target_square()); }
+  constexpr uint16_t get_data() const { return data; }
+
+  bool operator==(Move other) const { return data == other.data; }
 };
 
 struct MoveList {
-private:
   Move move_list[256];
   int count = 0;
-
-public:
+  const Move *begin() const { return move_list; }
   Move *begin() { return move_list; }
+
   Move *end() { return move_list + count; }
+  const Move *end() const { return move_list + count; }
+
+  Move &operator[](size_t index) { return move_list[index]; }
+  const Move &operator[](size_t index) const { return move_list[index]; };
+
+  bool operator==(const MoveList &other) const {
+    if (count != other.count) return false;
+    for (int i = 0; i < count; i++) {
+      if (!(move_list[i] == other.move_list[i])) return false;
+    }
+    return true;
+  }
 
   void push_back(Move move) { move_list[count++] = move; }
-  bool empty() { return count == 0; }
+  bool empty() const { return count == 0; }
 
-  size_t size() { return count; }
+  size_t size() const { return count; }
 };
 
 struct UndoInfo {

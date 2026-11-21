@@ -7,6 +7,7 @@
 
 int main() {
   precompute_all_attacks();
+  precompute_pst();
   Game game;
   Engine engine;
   BoardGraphics board_graphics;
