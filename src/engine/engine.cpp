@@ -42,8 +42,6 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
     }
   }
 
-  ++nodes_searched;
-
   if (depth == 0) {
     const int score = evaluate(position);
     return position.side_to_move == WHITE ? score : -score;
@@ -73,17 +71,18 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
   bool has_legal_moves = false;
   MoveList legal_moves;
 
-  generate_pseudo_legal_moves(position, legal_moves);
+  moves::pseudo(position, legal_moves);
 
+  ++nodes_searched;
   std::sort(legal_moves.begin(), legal_moves.end(),
             [&](Move a, Move b) { return move_order_score(position, a, tt_move) > move_order_score(position, b, tt_move); });
 
   for (size_t i = 0; i < legal_moves.size(); i++) {
-
     const Move move = legal_moves[i];
     if (!position.make_move(move)) continue;
+
     has_legal_moves = true;
-    score = -negamax(position, depth - 1, -beta, -alpha, nodes_searched);
+    score = !position.is_draw() ? -negamax(position, depth - 1, -beta, -alpha, nodes_searched) : 0;
     position.undo_move();
     if (stop_search.load(std::memory_order_relaxed)) return 0;
 
@@ -105,7 +104,7 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
     U64 king = position.piece_boards[KING + position.side_to_move * 6];
     PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
 
-    int terminal_score = is_square_attacked(position, pop_lsb(king), opponent) ? -MATE_SCORE + (MAX_DEPTH - depth) : 0;
+    int terminal_score = position.is_square_attacked(bitboard::pop_lsb(king), opponent) ? -MATE_SCORE + (MAX_DEPTH - depth) : 0;
     TTEntry entry = {key, best_move, terminal_score, depth, TTBound::EXACT};
     global_tt[index].store(entry.get_data(), std::memory_order_relaxed);
     return terminal_score;
@@ -122,10 +121,10 @@ int Engine::negamax(Position &position, int depth, int alpha, int beta, U64 &nod
   return alpha;
 }
 
-std::optional<Move> Engine::find_best_move(Position &position) {
+Move Engine::find_best_move() {
   stop_search.store(false, std::memory_order_relaxed);
   MoveList legal_moves;
-  generate_pseudo_legal_moves(position, legal_moves);
+  moves::pseudo(position, legal_moves);
 
   int alpha = -MATE_SCORE;
   int beta = MATE_SCORE;
@@ -204,14 +203,17 @@ std::optional<Move> Engine::find_best_move(Position &position) {
     worker.join();
   }
 
-  std::sort(search_results.begin(), search_results.end(), [](SearchResult a, SearchResult b) { return a.best_score > b.best_score; });
+  std::sort(search_results.begin(), search_results.end(), [](SearchResult a, SearchResult b) {
+    if (a.depth != b.depth) return a.depth > b.depth;
+    return a.best_score > b.best_score;
+  });
 
+  /*
   best_search = search_results[0];
+
   int best_score = best_search.best_score;
   Move best_move = best_search.best_move;
   int depth = best_search.depth;
-
-  if (search_results[0].best_move == Move{0, 0}) return std::nullopt;
 
   U64 nodes_searched = 0;
   for (const U64 nodes : worker_nodes) {
@@ -220,8 +222,8 @@ std::optional<Move> Engine::find_best_move(Position &position) {
 
   auto end = std::chrono::steady_clock::now();
   auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
-  std::cout << "best score: " << best_score << ", best move: " << best_move.to_string() << ", depth: " << depth
-            << ", positions searched: " << nodes_searched << ", time: " << duration << " ms" << std::endl;
-
+  std::cout << "best score: " << best_score << ", best move: " << best_move.to_string() << ", player: " << position.side_to_move
+            << ", depth: " << depth << ", positions searched: " << nodes_searched << ", time: " << duration << " ms" << std::endl;
+ */
   return search_results[0].best_move;
 }

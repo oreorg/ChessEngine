@@ -1,60 +1,36 @@
 # Chess Engine
 
-A C++20 chess project with a graphical board, legal move generation, and perft node counting. It uses bitboards for chess logic and SFML 3 for the graphical interface.
+A C++20 chess project featuring a standalone UCI engine (`ChessEngine`) and a decoupled SFML 3 graphical board (`ChessGUI`). It uses bitboards for chess position representation and move generation, perft verification for move-generation checks, and standard UCI communication over `stdin`/`stdout`.
 
-> This project is a work in progress. The engine currently selects moves using a basic material evaluation and shallow search; it is not yet a strong chess-playing AI.
+> This project is a work in progress. The engine is being structured as a standalone UCI binary and is still being refined in search depth and evaluation strength.
 
 ## Features
 
-- Chess position representation using bitboards
+- Bitboard-based chess position representation
 - Legal move generation, including castling, en passant, and promotions
 - FEN position parsing
-- Perft node counting for move-generation checks
-- Basic material-based AI move selection
-- SFML graphical board with draggable pieces
-- Undo the last move with the `R` key
+- Perft node counting for move-generation verification
+- Standalone UCI engine interface (`stdin`/`stdout`) compatible with UCI GUIs and external engines such as Stockfish
+- Decoupled SFML 3 graphical chessboard (`ChessGUI`) with draggable pieces
+- Move undo support with the `R` key
 - Board and piece image assets included in `assets/`
+
+## Architecture
+
+- **Engine (`ChessEngine`):** Runs as an independent UCI process communicating over standard input and output.
+- **GUI (`ChessGUI`):** A separate SFML 3 application that handles rendering and board interaction and communicates with UCI-compatible engines over pipes/standard I/O.
+- **Core Logic:** Shared chess rules and helpers (bitboards, FEN parsing, attack/move generation, and position state) are maintained cleanly and synced manually when major core updates are made, avoiding unnecessary multi-repository overhead.
 
 ## Requirements
 
 - C++20 compiler
 - CMake 3.16 or newer
-- SFML 3.0 with Graphics, Window, and System components
+- SFML 3.0 with `Graphics`, `Window`, and `System` components (for `ChessGUI`)
 
 ## Build
 
-From the project root, configure and build with CMake:
+Configure and build with CMake:
 
 ```powershell
 cmake -S . -B build
 cmake --build build --config Release
-```
-
-SFML 3 must be installed and discoverable by CMake. If CMake cannot find SFML, point it to your SFML installation using the package path appropriate for your system.
-
-## Run
-
-Run the `ChessEngine` executable from its output directory. The build copies the `assets` folder beside the executable, and the program loads textures using relative paths.
-
-At startup, the program prints perft results for depths 1 through 5, then opens the chessboard window.
-
-## Controls
-
-- Drag a piece to a highlighted legal destination to move it.
-- Press `R` to undo the previous move.
-- For a pawn promotion, choose a piece in the console when prompted.
-
-## Project layout
-
-```text
-include/chess/   Public headers
-src/core/        Position, FEN, attack, and move generation
-src/engine/      Engine move selection
-src/debug/       Perft node counting
-src/gui/         SFML board interface
-assets/          Board and piece textures
-```
-
-## License
-
-See [LICENSE](LICENSE).

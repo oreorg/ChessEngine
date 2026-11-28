@@ -1,6 +1,4 @@
 #include <algorithm>
-#include <chess/core/attack_generator.h>
-#include <chess/core/helper.h>
 #include <chess/core/move_generator.h>
 #include <chess/core/position.h>
 #include <chess/core/zobrist_hash.h>
@@ -21,9 +19,9 @@ void Position::place_piece(PieceType piece_type, PieceColor color, int square) {
   int index = piece_type + (color * 6);
   hash_key ^= ZOBRIST_KEYS.piece_keys[index][square];
 
-  set_bit(piece_boards[index], square);
-  set_bit(occupancies[color], square);
-  set_bit(occupancies[BOTH], square);
+  bitboard::set_bit(piece_boards[index], square);
+  bitboard::set_bit(occupancies[color], square);
+  bitboard::set_bit(occupancies[BOTH], square);
   board[square] = index;
 }
 
@@ -35,9 +33,9 @@ void Position::remove_piece(int square) {
   PieceColor color = (index >= 6) ? BLACK : WHITE;
   hash_key ^= ZOBRIST_KEYS.piece_keys[index][square];
 
-  pop_bit(piece_boards[index], square);
-  pop_bit(occupancies[color], square);
-  pop_bit(occupancies[BOTH], square);
+  bitboard::pop_bit(piece_boards[index], square);
+  bitboard::pop_bit(occupancies[color], square);
+  bitboard::pop_bit(occupancies[BOTH], square);
   board[square] = NO_PIECE_TYPE;
 }
 
@@ -61,6 +59,23 @@ void Position::set_side_to_play(PieceColor color) {
   }
 }
 
+bool Position::is_square_attacked(int square, PieceColor opponent) {
+  if (bitboard::attacks::bishop(square, occupancies[BOTH]) & (piece_boards[BISHOP + opponent * 6] | piece_boards[QUEEN + opponent * 6]))
+    return true;
+  if (bitboard::attacks::rook(square, occupancies[BOTH]) & (piece_boards[ROOK + opponent * 6] | piece_boards[QUEEN + opponent * 6]))
+    return true;
+  if (bitboard::attacks::knight[square] & piece_boards[KNIGHT + opponent * 6]) return true;
+  if (bitboard::attacks::pawn[opponent == WHITE ? BLACK : WHITE][square] & piece_boards[PAWN + opponent * 6]) return true;
+  if (bitboard::attacks::king[square] & piece_boards[KING + opponent * 6]) return true;
+
+  return false;
+}
+
+void Position::reset_history() {
+  half_moves = 0;
+  hash_history.clear();
+}
+
 void Position::make_special_move(Move &move, int index, UndoInfo &info) {
   PieceColor piece_color = index >= 6 ? BLACK : WHITE;
   PieceType piece_type = static_cast<PieceType>(index % 6);
@@ -70,7 +85,8 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
   int target_square = move.target_square();
 
   if (piece_type == PAWN) {
-    half_moves = 0;
+    reset_history();
+
     int direction = is_white ? 8 : -8;
     if (std::abs(start_square - target_square) == 16) {
       en_passant_square = target_square - direction;
@@ -131,27 +147,16 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
   hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
 }
 
-PositionStatus Position::check_position() {
-  if (generate_legal_moves(*this).empty()) {
-    U64 king = side_to_move == WHITE ? piece_boards[KING] : piece_boards[KING + 6];
-    int square = pop_lsb(king);
-    const PieceColor opponent = side_to_move == WHITE ? BLACK : WHITE;
-    if (is_square_attacked(*this, square, opponent)) {
-      return CHECKMATE;
-    } else {
-      return STALEMATE;
-    }
-  }
-
+bool Position::is_draw() {
   const auto repetitions = std::ranges::count(hash_history, hash_key);
   if (repetitions >= 3) {
-    return STALEMATE;
+    return true;
   }
 
   if (half_moves == 100) {
-    return STALEMATE;
+    return true;
   }
-  return ONGOING;
+  return false;
 }
 
 bool Position::make_move(Move move) {
@@ -161,9 +166,7 @@ bool Position::make_move(Move move) {
   PieceColor piece_color = static_cast<PieceColor>(index >= 6 ? BLACK : WHITE);
 
   half_moves += 1;
-  if (board[target_square] != NO_PIECE_TYPE) {
-    half_moves = 0;
-  }
+  if (board[target_square] != NO_PIECE_TYPE) reset_history();
 
   PieceType piece_type = static_cast<PieceType>(index % 6);
   UndoInfo info{start_square, target_square, static_cast<PieceType>(board[target_square]), castling_rights, en_passant_square};
@@ -189,16 +192,16 @@ bool Position::make_move(Move move) {
   remove_piece(start_square);
   place_piece(piece_type, piece_color, target_square);
 
-  hash_history.push_back(hash_key);
-
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;
   info.move_type = static_cast<MoveType>(move.type());
   info.half_moves = half_moves;
+  info.hash_history = hash_history;
+
+  hash_history.push_back(hash_key);
   history.push_back(info);
 
   U64 king_bitboard = piece_boards[KING + piece_color * 6];
-  ply += 1;
-  if (is_square_attacked(*this, pop_lsb(king_bitboard), side_to_move)) {
+  if (is_square_attacked(bitboard::pop_lsb(king_bitboard), side_to_move)) {
     undo_move();
     return false;
   };
@@ -207,7 +210,6 @@ bool Position::make_move(Move move) {
 
 bool Position::undo_move() {
   if (history.empty()) return false;
-  hash_history.pop_back();
   UndoInfo info = history.back();
   history.pop_back();
   int start_square = info.start_square;
@@ -243,9 +245,8 @@ bool Position::undo_move() {
   en_passant_square = info.en_passant_square;
   half_moves = info.half_moves;
 
-  hash_key = hash_history.back();
+  hash_history = info.hash_history;
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;
 
-  ply -= 1;
   return true;
 }

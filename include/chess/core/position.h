@@ -1,6 +1,6 @@
 #pragma once
-
-#include <chess/core/helper.h>
+#include <chess/core/bitboard.h>
+#include <chess/core/fen.h>
 #include <chess/core/move.h>
 #include <chess/core/types.h>
 #include <cstdint>
@@ -20,7 +20,6 @@ class Position {
 public:
   uint8_t castling_rights = WHITE_KING_SIDE | WHITE_QUEEN_SIDE | BLACK_KING_SIDE | BLACK_QUEEN_SIDE;
   int half_moves = 0;
-  int ply = 0;
   int en_passant_square = -1;
   PositionStatus status = ONGOING;
 
@@ -31,16 +30,19 @@ public:
   std::vector<U64> hash_history;
   std::vector<UndoInfo> history;
   PieceColor side_to_move = WHITE;
+
+  bool is_square_attacked(int square, PieceColor opponent);
   bool make_move(Move move);
   bool undo_move();
-  PositionStatus check_position();
+  bool is_draw();
   void set_castling_right(uint8_t);
   void set_side_to_play(PieceColor color);
 
 private:
   friend MoveList generate_legal_moves(Position &position);
-  friend Position parse_fen(std::string_view fen);
+  friend Position fen::parse(std::string_view fen);
 
+  void reset_history();
   void clear();
   void place_piece(PieceType piece_type, PieceColor color, int square);
   void remove_piece(int square);

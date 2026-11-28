@@ -21,7 +21,7 @@ enum Square : int {
 // clang-format on
 
 constexpr std::array<std::string_view, 12> PIECE_TYPE_NAMES = {
-    "wp", "wn", "Wb", "wr", "wq", "wk", "bp", "bn", "bb", "br", "bq", "bk",
+    "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k",
 };
 
 inline std::string_view get_piece_name_by_index(int index) {

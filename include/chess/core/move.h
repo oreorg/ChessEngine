@@ -1,9 +1,8 @@
 #pragma once
-
-#include <chess/core/helper.h>
-#include <chess/core/types.h>
+#include <chess/core/bitboard.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 enum MoveType { NORMAL, PROMOTION, CASTLE, EN_PASSANT };
 
@@ -28,7 +27,15 @@ public:
   constexpr MoveType type() const { return static_cast<MoveType>((data >> 12) & 0x3); }
 
   constexpr int extra() const { return (data >> 14) & 0x3; }
-  std::string to_string() const { return convert_index_to_notation(square()) + convert_index_to_notation(target_square()); }
+
+  std::string to_string() const {
+    std::string move_string = bitboard::index_to_notation(square()) + bitboard::index_to_notation(target_square());
+    if (type() == PROMOTION) {
+      PieceType type = static_cast<PieceType>(extra());
+      move_string + static_cast<std::string>(get_piece_name_by_index(type));
+    }
+    return move_string;
+  }
   constexpr uint16_t get_data() const { return data; }
 
   bool operator==(Move other) const { return data == other.data; }
@@ -68,6 +75,7 @@ struct UndoInfo {
   int en_passant_square = -1;
   MoveType move_type = NORMAL;
   int extra = -1;
+  std::vector<U64> hash_history{};
 
   int half_moves = -1;
 };

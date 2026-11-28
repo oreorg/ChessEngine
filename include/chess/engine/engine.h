@@ -6,10 +6,10 @@
 #include <optional>
 #include <thread>
 
-inline int MATE_SCORE = 32767;
-inline int MAX_DEPTH = 100; // this is used to get lower mates
+inline const int MATE_SCORE = 32767;
+inline const int MAX_DEPTH = 100; // this is used to get lower mates
 
-inline std::chrono::milliseconds MAX_SEARCH_TIME = std::chrono::milliseconds(10000);
+inline std::chrono::milliseconds MAX_SEARCH_TIME = std::chrono::milliseconds(500);
 
 static constexpr size_t tt_size = 1024 * 1024 * 32ULL; // MiB size
 const std::size_t num_entries = tt_size / sizeof(U64);
@@ -22,6 +22,7 @@ struct SearchResult {
 };
 
 struct Engine {
+  Position position;
   PieceColor ai_color = BLACK;
 
   std::atomic<bool> stop_search = false;
@@ -35,8 +36,7 @@ struct Engine {
     return thread_count > 1 ? thread_count - 1 : size_t{1};
   }();
 
-  std::optional<Move> find_best_move(Position &position);
+  Move find_best_move();
   int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched);
   int move_order_score(Position &position, Move move, Move tt_move);
-  void find_next_move(Position &position, size_t &current_idx, MoveList &move_list);
 };

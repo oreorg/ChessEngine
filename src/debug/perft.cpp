@@ -1,13 +1,17 @@
 #include <chess/core/move_generator.h>
 #include <chess/core/position.h>
 #include <chrono>
+#include <mutex>
+#include <sstream>
 #include <thread>
+
+std::mutex cout_mutex;
 
 namespace Debugging {
   U64 count_nodes(Position &pos, int depth) {
     if (depth == 0) return 1ULL;
     MoveList move_list;
-    generate_pseudo_legal_moves(pos, move_list);
+    moves::pseudo(pos, move_list);
     U64 nodes = 0;
     for (const auto move : move_list) {
       if (!pos.make_move(move)) continue;
@@ -23,7 +27,7 @@ namespace Debugging {
     U64 total_nodes = 0;
 
     MoveList psuedo_legal;
-    generate_pseudo_legal_moves(pos, psuedo_legal);
+    moves::pseudo(pos, psuedo_legal);
     std::vector<Move> moves(psuedo_legal.begin(), psuedo_legal.end());
     std::vector<U64> results(psuedo_legal.size(), 0);
     std::vector<std::thread> workers;
@@ -43,8 +47,17 @@ namespace Debugging {
       worker.join();
     }
 
-    for (const auto result : results) {
-      total_nodes += result;
+    for (size_t i = 0; i < moves.size(); i++) {
+      if (results[i] > 0) {
+        std::string move_string = moves[i].to_string();
+        std::ostringstream oss;
+        oss << move_string << ": " << results[i] << std::endl;
+        {
+          std::lock_guard<std::mutex> lock(cout_mutex);
+          std::cout << oss.str();
+        }
+      }
+      total_nodes += results[i];
     }
 
     auto end = std::chrono::high_resolution_clock::now();
