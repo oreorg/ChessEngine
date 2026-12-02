@@ -14,7 +14,7 @@ file(GLOB_RECURSE ENGINE_SOURCES
 )
 
 add_executable(ChessUCI
-    src/uci_main.cpp
+    src/main.cpp
     ${ENGINE_SOURCES}
 )
 

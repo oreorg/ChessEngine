@@ -1,8 +1,9 @@
 #pragma once
 #include <chess/core/move.h>
 #include <chess/core/position.h>
-namespace moves {
-  void pseudo(Position &position, MoveList &move_list);
+namespace moves
+{
+  MoveList pseudo(Position &position);
   MoveList legal(Position &position);
 
   void pawn(Position &position, MoveList &move_list);

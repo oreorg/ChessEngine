@@ -27,9 +27,7 @@ void Position::place_piece(PieceType piece_type, PieceColor color, int square) {
 
 void Position::remove_piece(int square) {
   int index = board[square];
-
   if (index == NO_PIECE_TYPE) return;
-
   PieceColor color = (index >= 6) ? BLACK : WHITE;
   hash_key ^= ZOBRIST_KEYS.piece_keys[index][square];
 
@@ -76,29 +74,51 @@ void Position::reset_history() {
   hash_history.clear();
 }
 
-void Position::make_special_move(Move &move, int index, UndoInfo &info) {
-  PieceColor piece_color = index >= 6 ? BLACK : WHITE;
+bool Position::is_draw() {
+  const auto repetitions = std::ranges::count(hash_history, hash_key);
+  if (repetitions >= 3) {
+    return true;
+  }
+
+  if (half_moves == 100) {
+    return true;
+  }
+  return false;
+}
+
+bool Position::make_move(Move move) {
+  const int start_square = move.square();
+  const int target_square = move.target_square();
+  const int index = board[start_square];
+  const MoveFlag move_flag = move.flag();
+  PieceColor piece_color = static_cast<PieceColor>(index >= 6 ? BLACK : WHITE);
+  bool is_white = side_to_move == WHITE;
+
+  half_moves += 1;
+  if (board[target_square] != NO_PIECE_TYPE) reset_history();
   PieceType piece_type = static_cast<PieceType>(index % 6);
+  UndoInfo info{move, castling_rights, en_passant_square};
+  info.captured_piece = static_cast<PieceType>(board[target_square]);
 
-  bool is_white = piece_color == WHITE;
-  int start_square = move.square();
-  int target_square = move.target_square();
+  if (move.is_promotion()) piece_type = move.promotion_piece();
 
+  hash_key ^= ZOBRIST_KEYS.side_key;
+  // removes the old enpassant_square
+  if (en_passant_square != -1) {
+    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+  }
+  en_passant_square = -1;
   if (piece_type == PAWN) {
     reset_history();
 
     int direction = is_white ? 8 : -8;
-    if (std::abs(start_square - target_square) == 16) {
+    if (move_flag == MoveFlag::DOUBLE_PAWN) {
       en_passant_square = target_square - direction;
-    } else {
-      en_passant_square = -1;
     }
-    if (move.type() == EN_PASSANT) {
+    if (move_flag == MoveFlag::ENPASSANT) {
       info.captured_piece = static_cast<PieceType>(board[target_square - direction]);
       remove_piece(target_square - direction);
     }
-  } else {
-    en_passant_square = -1;
   }
 
   hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
@@ -113,18 +133,14 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
       castling_rights &= ~BLACK_QUEEN_SIDE;
     }
 
-    if (move.type() == CASTLE) {
-      const int king_side_castle = is_white ? SQ_G1 : SQ_G8;
-      const int queen_side_castle = is_white ? SQ_C1 : SQ_C8;
+    if (move.is_castle()) {
       const int rook_king_side = is_white ? SQ_H1 : SQ_H8;
       const int rook_queen_side = is_white ? SQ_A1 : SQ_A8;
 
-      if (target_square == king_side_castle) {
-        info.extra = KING_SIDE;
+      if (move.is_king_castle()) {
         place_piece(ROOK, piece_color, target_square - 1);
         remove_piece(rook_king_side);
-      } else if (target_square == queen_side_castle) {
-        info.extra = QUEEN_SIDE;
+      } else {
         place_piece(ROOK, piece_color, target_square + 1);
         remove_piece(rook_queen_side);
       }
@@ -145,43 +161,6 @@ void Position::make_special_move(Move &move, int index, UndoInfo &info) {
   }
 
   hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
-}
-
-bool Position::is_draw() {
-  const auto repetitions = std::ranges::count(hash_history, hash_key);
-  if (repetitions >= 3) {
-    return true;
-  }
-
-  if (half_moves == 100) {
-    return true;
-  }
-  return false;
-}
-
-bool Position::make_move(Move move) {
-  const int start_square = move.square();
-  const int target_square = move.target_square();
-  const int index = board[move.square()];
-  PieceColor piece_color = static_cast<PieceColor>(index >= 6 ? BLACK : WHITE);
-
-  half_moves += 1;
-  if (board[target_square] != NO_PIECE_TYPE) reset_history();
-
-  PieceType piece_type = static_cast<PieceType>(index % 6);
-  UndoInfo info{start_square, target_square, static_cast<PieceType>(board[target_square]), castling_rights, en_passant_square};
-
-  if (move.type() == PROMOTION) {
-    piece_type = static_cast<PieceType>(move.extra() + 1);
-  }
-
-  hash_key ^= ZOBRIST_KEYS.side_key;
-  // removes the old enpassant_square
-  if (en_passant_square != -1) {
-    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
-  }
-
-  make_special_move(move, index, info);
 
   // assign the new one;
   if (en_passant_square != -1) {
@@ -193,7 +172,6 @@ bool Position::make_move(Move move) {
   place_piece(piece_type, piece_color, target_square);
 
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;
-  info.move_type = static_cast<MoveType>(move.type());
   info.half_moves = half_moves;
   info.hash_history = hash_history;
 
@@ -212,33 +190,36 @@ bool Position::undo_move() {
   if (history.empty()) return false;
   UndoInfo info = history.back();
   history.pop_back();
-  int start_square = info.start_square;
-  int target_square = info.target_square;
+  Move move = info.move;
+  int start_square = move.square();
+  int target_square = move.target_square();
+  MoveFlag move_flag = move.flag();
 
-  PieceColor piece_color = board[info.target_square] >= 6 ? BLACK : WHITE;
-  PieceType piece_type = static_cast<PieceType>(board[info.target_square] % 6);
+  PieceColor piece_color = board[target_square] >= 6 ? BLACK : WHITE;
+  PieceType piece_type = static_cast<PieceType>(board[target_square] % 6);
 
-  if (info.move_type == PROMOTION) piece_type = PAWN;
-  if (info.move_type == CASTLE) {
-    if (info.extra == KING_SIDE) {
-      remove_piece(info.start_square + 1);
-      place_piece(ROOK, piece_color, info.start_square + 3);
-    } else if (info.extra == QUEEN_SIDE) {
-      remove_piece(info.start_square - 1);
-      place_piece(ROOK, piece_color, info.start_square - 4);
+  if (move.is_promotion()) piece_type = PAWN;
+
+  if (move.is_castle()) {
+    if (move.is_king_castle()) {
+      remove_piece(start_square + 1);
+      place_piece(ROOK, piece_color, start_square + 3);
+    } else {
+      remove_piece(start_square - 1);
+      place_piece(ROOK, piece_color, start_square - 4);
     }
   }
-  if (info.move_type == EN_PASSANT) {
+  if (move_flag == MoveFlag::ENPASSANT) {
     PieceColor captured_color = info.captured_piece >= 6 ? BLACK : WHITE;
     int direction = captured_color ? -8 : 8;
-    place_piece(PAWN, captured_color, info.target_square + direction);
+    place_piece(PAWN, captured_color, target_square + direction);
   }
   remove_piece(target_square);
   place_piece(piece_type, piece_color, start_square);
-  if (info.captured_piece != NO_PIECE_TYPE && info.move_type != EN_PASSANT) {
+  if (info.captured_piece != NO_PIECE_TYPE && move_flag != MoveFlag::ENPASSANT) {
     PieceColor captured_color = info.captured_piece >= 6 ? BLACK : WHITE;
     PieceType captured_type = static_cast<PieceType>(info.captured_piece % 6);
-    place_piece(captured_type, captured_color, info.target_square);
+    place_piece(captured_type, captured_color, target_square);
   }
 
   castling_rights = info.castling_rights;

@@ -10,8 +10,7 @@ std::mutex cout_mutex;
 namespace Debugging {
   U64 count_nodes(Position &pos, int depth) {
     if (depth == 0) return 1ULL;
-    MoveList move_list;
-    moves::pseudo(pos, move_list);
+    MoveList move_list = moves::pseudo(pos);
     U64 nodes = 0;
     for (const auto move : move_list) {
       if (!pos.make_move(move)) continue;
@@ -26,8 +25,7 @@ namespace Debugging {
 
     U64 total_nodes = 0;
 
-    MoveList psuedo_legal;
-    moves::pseudo(pos, psuedo_legal);
+    MoveList psuedo_legal = moves::pseudo(pos);
     std::vector<Move> moves(psuedo_legal.begin(), psuedo_legal.end());
     std::vector<U64> results(psuedo_legal.size(), 0);
     std::vector<std::thread> workers;

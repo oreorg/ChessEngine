@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <vector>
 
-enum PositionStatus { ONGOING, STALEMATE, CHECKMATE };
-
 inline constexpr uint8_t WHITE_KING_SIDE = 1ULL << 0;
 inline constexpr uint8_t WHITE_QUEEN_SIDE = 1ULL << 1;
 inline constexpr uint8_t BLACK_KING_SIDE = 1ULL << 2;
@@ -21,7 +19,7 @@ public:
   uint8_t castling_rights = WHITE_KING_SIDE | WHITE_QUEEN_SIDE | BLACK_KING_SIDE | BLACK_QUEEN_SIDE;
   int half_moves = 0;
   int en_passant_square = -1;
-  PositionStatus status = ONGOING;
+  PieceColor side_to_move = WHITE;
 
   int board[64] = {NO_PIECE_TYPE};
   U64 piece_boards[12] = {0};
@@ -29,7 +27,6 @@ public:
   U64 hash_key = 0;
   std::vector<U64> hash_history;
   std::vector<UndoInfo> history;
-  PieceColor side_to_move = WHITE;
 
   bool is_square_attacked(int square, PieceColor opponent);
   bool make_move(Move move);

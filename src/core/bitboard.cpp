@@ -174,7 +174,6 @@ namespace bitboard {
       magic::find::bishop();
       magic::find::rook();
     }
-
     namespace find {
 
       void bishop() {

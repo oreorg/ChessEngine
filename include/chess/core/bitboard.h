@@ -83,7 +83,6 @@ namespace bitboard {
       void knight();
       void bishop();
       void rook();
-      void queen();
       void king();
 
     } // namespace initialize

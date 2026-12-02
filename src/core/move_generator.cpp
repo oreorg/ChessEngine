@@ -18,14 +18,17 @@ constexpr U64 NOT_GH = ~(FILE_G | FILE_H);
 
 constexpr U64 WHITE_START_RANK = 0x000000000000FF00ULL;
 constexpr U64 BLACK_START_RANK = 0x00FF000000000000ULL;
-namespace moves {
-  MoveList legal(Position &position) {
+namespace moves
+{
+  MoveList legal(Position &position)
+  {
     MoveList legal_moves;
-    MoveList psuedo_moves;
-    moves::pseudo(position, psuedo_moves);
+    MoveList psuedo_moves = moves::pseudo(position);
 
-    for (const Move move : psuedo_moves) {
-      if (!position.make_move(move)) continue;
+    for (const Move move : psuedo_moves)
+    {
+      if (!position.make_move(move))
+        continue;
 
       legal_moves.push_back(move);
 
@@ -34,60 +37,82 @@ namespace moves {
     return legal_moves;
   }
 
-  void pawn(Position &position, MoveList &move_list) {
+  void pawn(Position &position, MoveList &move_list)
+  {
     const bool is_white = position.side_to_move == WHITE;
     const int index = position.side_to_move * 6;
-    const int direction = !index ? 8 : -8;
-    const U64 pawns = position.piece_boards[PAWN + index];
-    const PieceColor opponent_color = is_white ? BLACK : WHITE;
-    const U64 opponent = position.occupancies[opponent_color] & ~position.piece_boards[KING + opponent_color * 6];
+
+    const PieceColor opponent = is_white ? BLACK : WHITE;
+    const U64 promotion_rank = position.side_to_move == WHITE ? 0xFFULL << 56 : 0xFFULL;
+    const U64 start_rank = position.side_to_move == WHITE ? WHITE_START_RANK : BLACK_START_RANK;
     const U64 occupied = position.occupancies[BOTH];
 
-    auto add_moves = [&move_list, direction](U64 targets, int offset, MoveType type = NORMAL) {
-      while (targets != 0) {
-        int promotion_rank = direction == 8 ? 7 : 0;
-        const int target = bitboard::pop_lsb(targets);
-        if (target / 8 == promotion_rank) {
-          move_list.push_back({target - offset, target, PROMOTION, KNIGHT - 1});
-          move_list.push_back({target - offset, target, PROMOTION, BISHOP - 1});
-          move_list.push_back({target - offset, target, PROMOTION, ROOK - 1});
-          move_list.push_back({target - offset, target, PROMOTION, QUEEN - 1});
-        } else {
-          move_list.push_back({target - offset, target, type});
+    auto shift_forward = [&](U64 pawns)
+    { return position.side_to_move == WHITE ? pawns << 8 : pawns >> 8; };
+
+    U64 pawns = position.piece_boards[PAWN + index];
+
+    U64 first_push = shift_forward(pawns) & ~occupied; // filtering first push if there a piece on that square
+    U64 starting_pawns = pawns & start_rank;           // generate double pawn push when its on starting rank
+    U64 second_push = shift_forward(shift_forward(starting_pawns) & ~occupied) & ~occupied;
+
+    // generating pawn first push
+    while (first_push)
+    {
+      int target = bitboard::pop_lsb(first_push);
+      int square = position.side_to_move == WHITE ? target - 8 : target + 8;
+      if (1ULL << target & promotion_rank)
+      {
+        move_list.push_back({square, target, MoveFlag::PROMO_KNIGHT});
+        move_list.push_back({square, target, MoveFlag::PROMO_BISHOP});
+        move_list.push_back({square, target, MoveFlag::PROMO_ROOK});
+        move_list.push_back({square, target, MoveFlag::PROMO_QUEEN});
+      }
+      else
+        move_list.push_back({square, target, MoveFlag::QUIET});
+    }
+    // generating pawn second push
+    while (second_push)
+    {
+      int target = bitboard::pop_lsb(second_push);
+      int square = position.side_to_move == WHITE ? target - 16 : target + 16;
+      move_list.push_back({square, target, MoveFlag::DOUBLE_PAWN});
+    }
+
+    while (pawns)
+    {
+      int square = bitboard::pop_lsb(pawns);
+      int target;
+      U64 captures = bitboard::attacks::pawn[position.side_to_move][square];
+      // generating enpassant capture
+      U64 enpassant = position.en_passant_square != -1 ? 1ULL << position.en_passant_square & captures : 0ULL;
+      if (enpassant)
+      {
+        target = bitboard::pop_lsb(enpassant);
+        move_list.push_back({square, target, MoveFlag::ENPASSANT});
+      }
+
+      captures &= position.occupancies[opponent]; // filter captures
+
+      while (captures)
+      {
+        target = bitboard::pop_lsb(captures);
+        if (1ULL << target & promotion_rank)
+        {
+          move_list.push_back({square, target, MoveFlag::PROMO_KNIGHT_CAPTURE});
+          move_list.push_back({square, target, MoveFlag::PROMO_BISHOP_CAPTURE});
+          move_list.push_back({square, target, MoveFlag::PROMO_ROOK_CAPTURE});
+          move_list.push_back({square, target, MoveFlag::PROMO_QUEEN_CAPTURE});
+        }
+        else
+        {
+          move_list.push_back({square, target, MoveFlag::CAPTURE});
         }
       }
-    };
-
-    auto shift_forward = [is_white](U64 board) { return is_white ? board << 8 : board >> 8; };
-
-    add_moves(shift_forward(pawns) & ~occupied, direction);
-
-    const U64 starting_pawns = pawns & (is_white ? WHITE_START_RANK : BLACK_START_RANK);
-    const U64 clear_first_step = shift_forward(starting_pawns) & ~occupied;
-
-    add_moves(shift_forward(clear_first_step) & ~occupied, 2 * direction);
-
-    const U64 en_passant_square =
-        position.en_passant_square >= SQ_A1 && position.en_passant_square <= SQ_H8 ? 1ULL << position.en_passant_square : 0ULL;
-
-    U64 capture_one = is_white ? ((pawns & ~FILE_A) << 7) : ((pawns & ~FILE_H) >> 7);
-    U64 capture_two = is_white ? ((pawns & ~FILE_H) << 9) : ((pawns & ~FILE_A) >> 9);
-
-    // generating enpassant moves
-    if (capture_one & en_passant_square) {
-      add_moves(capture_one & en_passant_square, is_white ? 7 : -7, EN_PASSANT);
     }
-
-    if (capture_two & en_passant_square) {
-      add_moves(capture_two & en_passant_square, is_white ? 9 : -9, EN_PASSANT);
-    }
-    // filter captures after generating enpassant move
-    capture_one &= opponent;
-    capture_two &= opponent;
-    add_moves(capture_one, is_white ? 7 : -7, NORMAL);
-    add_moves(capture_two, is_white ? 9 : -9, NORMAL);
   }
-  void knight(Position &position, MoveList &move_list) {
+  void knight(Position &position, MoveList &move_list)
+  {
     const int index = position.side_to_move * 6;
     const U64 player_pieces = position.occupancies[position.side_to_move];
     const PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
@@ -96,17 +121,22 @@ namespace moves {
     U64 knights = position.piece_boards[KNIGHT + index];
     U64 attacks;
 
-    while (knights) {
+    while (knights)
+    {
       const int square = bitboard::pop_lsb(knights);
       attacks = bitboard::attacks::knight[square];
       attacks &= ~player_pieces & ~opponent_king;
-      while (attacks) {
+      while (attacks)
+      {
         const int target = bitboard::pop_lsb(attacks);
-        move_list.push_back({square, target});
+        const int target_mask = 1ULL << target;
+        const MoveFlag move_flag = position.occupancies[opponent] & target_mask ? MoveFlag::CAPTURE : MoveFlag::QUIET;
+        move_list.push_back({square, target, move_flag});
       }
     }
   }
-  void king(Position &position, MoveList &move_list) {
+  void king(Position &position, MoveList &move_list)
+  {
     const int index = position.side_to_move * 6;
     const U64 player_pieces = position.occupancies[position.side_to_move];
     const PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
@@ -117,9 +147,12 @@ namespace moves {
 
     U64 attacks = bitboard::attacks::king[square];
     attacks &= ~player_pieces & ~opponent_king;
-    while (attacks) {
+    while (attacks)
+    {
       const int target = bitboard::pop_lsb(attacks);
-      move_list.push_back({square, target});
+      const int target_mask = 1ULL << target;
+      const MoveFlag move_flag = position.occupancies[opponent] & target_mask ? MoveFlag::CAPTURE : MoveFlag::QUIET;
+      move_list.push_back({square, target, move_flag});
     }
     bool is_white = position.side_to_move == WHITE;
     const uint8_t king_side = is_white ? WHITE_KING_SIDE : BLACK_KING_SIDE;
@@ -138,46 +171,61 @@ namespace moves {
                                   !position.is_square_attacked(SQ_C1 + rank_offset, opponent) &&
                                   !position.is_square_attacked(SQ_E1 + rank_offset, opponent);
 
-    if ((position.castling_rights & king_side) && king_side_clear) {
-      if (!(position.occupancies[BOTH] & king_side_path)) move_list.push_back({square, king_side_square, CASTLE, KING_SIDE});
+    if ((position.castling_rights & king_side) && king_side_clear)
+    {
+      if (!(position.occupancies[BOTH] & king_side_path))
+        move_list.push_back({square, king_side_square, MoveFlag::KING_CASTLE});
     }
 
-    if ((position.castling_rights & queen_side) && queen_side_clear) {
-      if (!(position.occupancies[BOTH] & queen_side_path)) move_list.push_back({square, queen_side_square, CASTLE, QUEEN_SIDE});
+    if ((position.castling_rights & queen_side) && queen_side_clear)
+    {
+      if (!(position.occupancies[BOTH] & queen_side_path))
+        move_list.push_back({square, queen_side_square, MoveFlag::QUEEN_CASTLE});
     }
   }
   void rook(Position &position, MoveList &move_list) { moves::sliding(position, move_list, ROOK); }
   void bishop(Position &position, MoveList &move_list) { moves::sliding(position, move_list, BISHOP); }
 
-  void sliding(Position &position, MoveList &move_list, PieceType type) {
+  void sliding(Position &position, MoveList &move_list, PieceType type)
+  {
     const U64 player_pieces = position.occupancies[position.side_to_move];
     const PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
     const U64 opponent_king = position.piece_boards[KING + opponent * 6];
 
     U64 pieces = position.piece_boards[type + position.side_to_move * 6] | position.piece_boards[QUEEN + position.side_to_move * 6];
     U64 attacks;
-    while (pieces) {
+    while (pieces)
+    {
       const int square = bitboard::pop_lsb(pieces);
 
-      if (type == ROOK) {
+      if (type == ROOK)
+      {
         attacks = bitboard::attacks::rook(square, position.occupancies[BOTH]);
-      } else if (type == BISHOP) {
+      }
+      else if (type == BISHOP)
+      {
         attacks = bitboard::attacks::bishop(square, position.occupancies[BOTH]);
       }
 
       attacks &= ~player_pieces & ~opponent_king;
-      while (attacks) {
+      while (attacks)
+      {
         const int target = bitboard::pop_lsb(attacks);
-        move_list.push_back({square, target});
+        const U64 target_mask = 1ULL << target;
+        const MoveFlag move_flag = position.occupancies[opponent] & target_mask ? MoveFlag::CAPTURE : MoveFlag::QUIET;
+        move_list.push_back({square, target, move_flag});
       }
     }
   }
 
-  void pseudo(Position &position, MoveList &move_list) {
+  MoveList pseudo(Position &position)
+  {
+    MoveList move_list{};
     moves::pawn(position, move_list);
     moves::knight(position, move_list);
     moves::king(position, move_list);
     moves::bishop(position, move_list);
     moves::rook(position, move_list);
+    return move_list;
   }
 } // namespace moves

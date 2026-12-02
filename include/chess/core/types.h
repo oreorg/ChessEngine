@@ -20,12 +20,8 @@ enum Square : int {
 };
 // clang-format on
 
-constexpr std::array<std::string_view, 12> PIECE_TYPE_NAMES = {
-    "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k",
+constexpr std::array<char, 12> PIECE_TYPE_NAMES = {
+    'P', 'N', 'B', 'R', 'Q', 'K', 'p', 'n', 'b', 'r', 'q', 'k',
 };
 
-inline std::string_view get_piece_name_by_index(int index) {
-  if (index == NO_PIECE_TYPE) return "none";
-
-  return PIECE_TYPE_NAMES[index];
-}
+inline char get_piece_name_by_index(int index) { return PIECE_TYPE_NAMES[index]; }
