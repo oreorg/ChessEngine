@@ -10,7 +10,7 @@ inline const int MAX_DEPTH = 100; // this is used to get lower mates
 
 inline std::chrono::milliseconds MAX_SEARCH_TIME = std::chrono::milliseconds(1000);
 
-static constexpr size_t tt_size = 1024 * 1024 * 32ULL; // MiB size
+static constexpr size_t tt_size = 1024 * 1024 * 64UL; // MiB size
 const std::size_t num_entries = tt_size / sizeof(U64);
 
 struct SearchResult {
@@ -27,12 +27,12 @@ namespace engine {
   inline std::chrono::steady_clock::time_point deadline;
   inline std::chrono::milliseconds::rep last_iteration_time;
 
-  inline std::vector<std::atomic<U64>> global_tt = std::vector<std::atomic<U64>>(num_entries); // 2.1M Positions
+  inline std::vector<std::atomic<U64>> global_tt = std::vector<std::atomic<U64>>(num_entries);
 
   inline size_t device_threads = 1;
 
   Move search();
   int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched);
-  int move_order_score(Position &position, Move move, Move tt_move);
+  int move_order_score(Position &position, Move move, Move tt_move = Move(0, 0));
   int quiescence(Position &position, int alpha, int beta);
 }; // namespace engine

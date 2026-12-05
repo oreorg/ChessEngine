@@ -15,6 +15,13 @@ template <std::size_t TableSize> struct MagicTable {
 };
 
 namespace bitboard {
+  inline constexpr U64 BORDER_MASK = 0xFF818181818181FFULL;
+
+  inline constexpr U64 FILE_A = 0x0101010101010101ULL;
+  inline constexpr U64 FILE_B = 0x0202020202020202ULL;
+  inline constexpr U64 FILE_G = 0x4040404040404040ULL;
+  inline constexpr U64 FILE_H = 0x8080808080808080ULL;
+
   inline int get_rank(int square) { return square / 8; }
   inline int get_file(int square) { return square % 8; }
   inline int get_square(int col, int rank) { return rank * 8 + col; }

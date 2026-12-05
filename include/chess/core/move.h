@@ -107,7 +107,7 @@ struct UndoInfo {
   Move move;
   uint8_t castling_rights = 0;
   int en_passant_square = -1;
-
+  U64 hash_key;
   std::vector<U64> hash_history{};
   int half_moves = -1;
   int captured_piece = NO_PIECE_TYPE;

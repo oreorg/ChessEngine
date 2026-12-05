@@ -97,7 +97,7 @@ bool Position::make_move(Move move) {
   half_moves += 1;
   if (board[target_square] != NO_PIECE_TYPE) reset_history();
   PieceType piece_type = static_cast<PieceType>(index % 6);
-  UndoInfo info{move, castling_rights, en_passant_square};
+  UndoInfo info{move, castling_rights, en_passant_square, hash_key};
   info.captured_piece = static_cast<PieceType>(board[target_square]);
 
   if (move.is_promotion()) piece_type = move.promotion_piece();
@@ -226,6 +226,7 @@ bool Position::undo_move() {
   en_passant_square = info.en_passant_square;
   half_moves = info.half_moves;
 
+  hash_key = info.hash_key;
   hash_history = info.hash_history;
   side_to_move = side_to_move == WHITE ? BLACK : WHITE;
 
