@@ -20,8 +20,14 @@ enum Square : int {
 };
 // clang-format on
 
-constexpr std::array<char, 12> PIECE_TYPE_NAMES = {
-    'P', 'N', 'B', 'R', 'Q', 'K', 'p', 'n', 'b', 'r', 'q', 'k',
-};
-
-inline char get_piece_name_by_index(int index) { return PIECE_TYPE_NAMES[index]; }
+inline char get_piece_name_by_index(int index) {
+  switch (static_cast<PieceType>(index % 6)) {
+  case PAWN: return 'p';
+  case KNIGHT: return 'n';
+  case BISHOP: return 'b';
+  case ROOK: return 'r';
+  case QUEEN: return 'q';
+  case KING: return 'k';
+  default: return ' ';
+  }
+}

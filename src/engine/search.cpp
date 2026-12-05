@@ -15,8 +15,11 @@ namespace engine {
     MoveList move_list = moves::pseudo(position);
     int best_score = position.side_to_move == WHITE ? eval(position) : -eval(position);
 
-    if (best_score >= beta) return best_score;
+    if (best_score >= beta) return beta;
     alpha = std::max(best_score, alpha);
+
+    std::sort(move_list.begin(), move_list.end(),
+              [&position](Move a, Move b) { return engine::move_order_score(position, a) > engine::move_order_score(position, b); });
 
     for (const Move move : move_list) {
       if (!move.is_capture() && !move.is_promotion()) continue;
@@ -34,21 +37,26 @@ namespace engine {
   int move_order_score(Position &position, Move move, Move tt_move) {
     const int base_score = 100'000;
     int score = 0;
+
+    if (!move.is_capture() && !move.is_promotion()) {
+      if (bitboard::get_rank(move.target_square()) == 3 || bitboard::get_rank(move.target_square()) == 4) {
+        score += 50;
+      }
+    }
+
     if (tt_move == move) {
       score += base_score * 10;
     }
     if (move.is_promotion()) {
-      score += base_score * 2 + engine::evaluate::piece(static_cast<PieceType>(move.promotion_piece()));
+      score += base_score * 2 + engine::evaluate::piece_value(static_cast<PieceType>(move.promotion_piece()));
     }
-    if (move.flag() == MoveFlag::ENPASSANT) {
-      score += base_score;
-    } else {
+    if (move.is_capture()) {
       int piece = position.board[move.square()];
-      int target = position.board[move.target_square()];
-      if (target != NO_PIECE_TYPE) {
-        score += base_score + 10 * engine::evaluate::piece(static_cast<PieceType>(target % 6)) -
-                 engine::evaluate::piece(static_cast<PieceType>(piece % 6));
-      }
+      int target =
+          (static_cast<uint8_t>(move.flag()) & 0x1) ? position.board[position.en_passant_square] : position.board[move.target_square()];
+
+      score += base_score + 10 * engine::evaluate::piece_value(static_cast<PieceType>(target % 6)) -
+               engine::evaluate::piece_value(static_cast<PieceType>(piece % 6));
     }
 
     return score;
@@ -81,11 +89,12 @@ namespace engine {
 
     int best_score = -MATE_SCORE;
     Move best_move{};
-
-    if (entry_original.depth() >= depth && tt_hash_matches) {
-      if (tt_bound == TTBound::EXACT) return tt_score;
-      if (tt_bound == TTBound::LOWER && tt_score >= beta) return tt_score;
-      if (tt_bound == TTBound::UPPER && tt_score <= alpha) return tt_score;
+    if (tt_score != 0) {
+      if (entry_original.depth() >= depth && tt_hash_matches) {
+        if (tt_bound == TTBound::EXACT) return tt_score;
+        if (tt_bound == TTBound::LOWER && tt_score >= beta) return tt_score;
+        if (tt_bound == TTBound::UPPER && tt_score <= alpha) return tt_score;
+      }
     }
 
     int score;
@@ -101,7 +110,7 @@ namespace engine {
       if (!position.make_move(move)) continue;
 
       has_legal_moves = true;
-      score = !position.is_draw() ? -negamax(position, depth - 1, -beta, -alpha, nodes_searched) : 0;
+      score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -alpha, nodes_searched);
       position.undo_move();
       if (engine::stop_search.load(std::memory_order_relaxed)) return 0;
 
@@ -115,7 +124,7 @@ namespace engine {
       if (score >= beta) {
         TTEntry entry = {key, best_move, best_score, depth, TTBound::LOWER};
         engine::global_tt[index].store(entry.get_data(), std::memory_order_relaxed);
-        return best_score;
+        return beta;
       }
     };
 
@@ -157,6 +166,9 @@ namespace engine {
     auto start = std::chrono::steady_clock::now();
 
     engine::deadline = start + MAX_SEARCH_TIME;
+
+    std::sort(legal_moves.begin(), legal_moves.end(),
+              [](Move a, Move b) { return move_order_score(engine::position, a) > move_order_score(engine::position, b); });
 
     for (size_t worker = 0; worker < workers_count; worker++) {
       workers.emplace_back([&, worker]() {

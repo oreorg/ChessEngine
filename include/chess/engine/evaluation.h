@@ -12,9 +12,12 @@ namespace engine {
 
   int get_current_stage(Position &position);
   namespace evaluate {
-    int piece(PieceType type);
-    void piece_placement(Position &position, int &score, int &game_stage);
+    int piece_value(PieceType type);
     void material(Position &position, int &score);
+    void piece_placement(Position &position, int &score, int game_stage);
+    void force_king_to_the_corner_bonus(Position &position, int &score);
+    void passed_pawn_bonus(Position &position, int &score);
+
   }; // namespace evaluate
   int eval(Position &position);
 } // namespace engine

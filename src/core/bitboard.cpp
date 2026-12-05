@@ -4,26 +4,19 @@
 #include <iterator>
 #include <random>
 
-constexpr U64 BORDER_MASK = 0xFF818181818181FFULL;
-
-constexpr U64 FILE_A = 0x0101010101010101ULL;
-constexpr U64 FILE_B = 0x0202020202020202ULL;
-constexpr U64 FILE_G = 0x4040404040404040ULL;
-constexpr U64 FILE_H = 0x8080808080808080ULL;
-
 std::mt19937_64 rng{666}; // Fixed seed makes magic search reproducible.
 
 namespace bitboard {
   U64 shift_bitboard(U64 bitboard, int direction) {
     switch (direction) {
-    case 1: return (bitboard & ~FILE_H) << 1;
-    case -1: return (bitboard & ~FILE_A) >> 1;
+    case 1: return (bitboard & ~bitboard::FILE_H) << 1;
+    case -1: return (bitboard & ~bitboard::FILE_A) >> 1;
     case 8: return bitboard << 8;
     case -8: return bitboard >> 8;
-    case 9: return (bitboard & ~FILE_H) << 9;
-    case 7: return (bitboard & ~FILE_A) << 7;
-    case -7: return (bitboard & ~FILE_H) >> 7;
-    case -9: return (bitboard & ~FILE_A) >> 9;
+    case 9: return (bitboard & ~bitboard::FILE_H) << 9;
+    case 7: return (bitboard & ~bitboard::FILE_A) << 7;
+    case -7: return (bitboard & ~bitboard::FILE_H) >> 7;
+    case -9: return (bitboard & ~bitboard::FILE_A) >> 9;
     default: return 0;
     }
   }
@@ -32,6 +25,7 @@ namespace bitboard {
     U64 knight[64]{};
     U64 king[64]{};
     U64 pawn[2][64]{};
+    U64 passed_pawn_mask[2][64];
 
     namespace initialize {
       void knight() {
