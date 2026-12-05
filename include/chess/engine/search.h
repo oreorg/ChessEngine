@@ -5,16 +5,19 @@
 #include <optional>
 #include <thread>
 
+inline const int INF_SCORE = 100000;
 inline const int MATE_SCORE = 32767;
 inline const int MAX_DEPTH = 100; // this is used to get lower mates
+inline int SEARCH_MARGIN = 50;
 
 inline std::chrono::milliseconds MAX_SEARCH_TIME = std::chrono::milliseconds(1000);
+inline std::chrono::milliseconds SEARCH_TIME_MARGIN = std::chrono::milliseconds(20);
 
 static constexpr size_t tt_size = 1024 * 1024 * 64UL; // MiB size
 const std::size_t num_entries = tt_size / sizeof(U64);
 
 struct SearchResult {
-  int best_score = std::numeric_limits<int>::lowest();
+  int best_score = -INF_SCORE;
   Move best_move{0, 0};
   int depth = 1;
   std::chrono::milliseconds::rep last_iteration_time = 0;
