@@ -3,6 +3,7 @@
 #include <chess/debug/perft.h>
 #include <chess/engine/search.h>
 #include <chess/engine/uci/uci_calls.h>
+#include <format>
 #include <iostream>
 #include <math.h>
 #include <sstream>
@@ -33,8 +34,10 @@ namespace uci {
   }
 
   void start_new_game() {
-    for (auto &entry : engine::global_tt) {
-      entry.store(0, std::memory_order_relaxed);
+    if (TranspositionTable.begin() == nullptr) {
+      TranspositionTable.resize_mb(64);
+    } else {
+      TranspositionTable.clear();
     }
   }
 
@@ -90,10 +93,24 @@ namespace uci {
   }
 
   void search() {
-    Move best_move = engine::search();
-    if (best_move == Move(0, 0)) return;
-    std::cout << "bestmove " << best_move.to_string() << std::endl;
+    auto start = std::chrono::steady_clock::now();
+    SearchResult search = engine::search();
+    Move move = search.best_move;
+    if (move == Move(0, 0)) return;
+    auto end = std::chrono::steady_clock::now();
+    auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+
+    uci::output_info(search, false);
+    std::cout << "info found move in " << duration << " ms" << std::endl;
+
+    std::cout << "bestmove " << move.to_string() << std::endl;
   }
 
   void stop_search() { engine::stop_search.store(true, std::memory_order_relaxed); }
+
+  void output_info(SearchResult search_result, bool endl) {
+    std::string info = std::format("info depth {} score cp {} nodes {} pv {}", search_result.depth, search_result.best_score,
+                                   search_result.nodes_searched, search_result.best_move.to_string());
+    if (endl) std::cout << info << std::endl;
+  }
 } // namespace uci

@@ -1,18 +1,19 @@
 #pragma once
 #include <chess/core/move.h>
+#include <memory>
 
 enum class TTBound { NONE, EXACT, LOWER, UPPER };
 
-struct TTEntry {
+class TTEntry {
   // First 16 bits are a signature from the high bits of the position hash.
   // Second 16 bit is best_move
   // Third 16 bit is score -32768 to 32767
   // Forth 8 bit is depth 0 - 255
   // Fifth 8 bit is the bound
   U64 data;
-
   static constexpr uint16_t hash_signature(U64 hash) { return static_cast<uint16_t>(hash >> 48); }
 
+public:
   constexpr TTEntry() = default;
   constexpr TTEntry(const U64 &hash, Move &best_move, int &score, int &depth, const TTBound &bound) {
     const U64 p_hash = hash_signature(hash);
@@ -24,6 +25,8 @@ struct TTEntry {
   }
 
   constexpr TTEntry(U64 packed) { data = packed; }
+
+  constexpr bool is_valid(Position &position) const { return hash_signature(position.hash_key) == hash(); }
 
   constexpr uint16_t hash() const { return data & 0xffff; }
 
@@ -39,5 +42,41 @@ struct TTEntry {
 
   constexpr TTBound bound() const { return static_cast<TTBound>((data >> 56) & 0xff); }
 
-  constexpr U64 get_data() const { return data; }
+  constexpr U64 packed() const { return data; }
 };
+
+class SharedTable {
+  mutable std::unique_ptr<std::atomic<U64>[]> list;
+  mutable size_t count = 0;
+  mutable size_t size;
+  mutable size_t mask;
+
+public:
+  void resize_mb(size_t MB) const { // Size in megabyte
+    size_t bytes = MB * 1024 * 1024;
+    size = bytes / sizeof(std::atomic<U64>);
+    mask = size - 1;
+    list = std::make_unique_for_overwrite<std::atomic<U64>[]>(size);
+  }
+
+  void store(U64 key, U64 packed_entry) const noexcept {
+    list[key & mask].store(packed_entry, std::memory_order_relaxed);
+    count += 1;
+  }
+
+  void clear() {
+    for (auto &entry : *this) {
+      entry.store(0ULL, std::memory_order_relaxed);
+    }
+  }
+
+  U64 load(U64 key) const noexcept { return list[key & mask].load(std::memory_order_relaxed); }
+
+  std::atomic<U64> *begin() { return list.get(); }
+  std::atomic<U64> *end() { return list.get() + count; }
+
+  const std::atomic<U64> *begin() const noexcept { return list.get(); }
+  const std::atomic<U64> *end() const noexcept { return list.get() + size; }
+};
+
+inline SharedTable TranspositionTable;

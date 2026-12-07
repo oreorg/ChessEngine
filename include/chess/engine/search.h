@@ -13,14 +13,11 @@ inline int SEARCH_MARGIN = 50;
 inline std::chrono::milliseconds MAX_SEARCH_TIME = std::chrono::milliseconds(1000);
 inline std::chrono::milliseconds SEARCH_TIME_MARGIN = std::chrono::milliseconds(20);
 
-static constexpr size_t tt_size = 1024 * 1024 * 64UL; // MiB size
-const std::size_t num_entries = tt_size / sizeof(U64);
-
 struct SearchResult {
-  int best_score = -INF_SCORE;
   Move best_move{0, 0};
+  int best_score = -INF_SCORE;
   int depth = 1;
-  std::chrono::milliseconds::rep last_iteration_time = 0;
+  U64 nodes_searched;
 };
 
 namespace engine {
@@ -28,14 +25,12 @@ namespace engine {
 
   inline std::atomic<bool> stop_search = false;
   inline std::chrono::steady_clock::time_point deadline;
-  inline std::chrono::milliseconds::rep last_iteration_time;
-
-  inline std::vector<std::atomic<U64>> global_tt = std::vector<std::atomic<U64>>(num_entries);
 
   inline size_t device_threads = 1;
 
-  Move search();
-  int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched);
-  int move_order_score(Position &position, Move move, Move tt_move = Move(0, 0));
+  void find_next_move(Position &position, MoveList &move_list, size_t current_idx);
   int quiescence(Position &position, int alpha, int beta);
+  int move_order_score(Position &position, Move move);
+  int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched);
+  SearchResult search();
 }; // namespace engine
