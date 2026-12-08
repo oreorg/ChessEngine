@@ -1,10 +1,11 @@
 #pragma once
 #include <chess/core/move.h>
 #include <chess/core/position.h>
-namespace moves
-{
+namespace moves {
   MoveList pseudo(Position &position);
   MoveList legal(Position &position);
+
+  MoveList tactical(Position &position);
 
   void pawn(Position &position, MoveList &move_list);
   void knight(Position &position, MoveList &move_list);

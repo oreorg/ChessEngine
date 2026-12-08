@@ -98,6 +98,15 @@ struct MoveList {
   }
 
   void push_back(Move move) { move_list[count++] = move; }
+  void remove(Move remove_move) {
+    for (int i = 0; i < count; i++) {
+      if (move_list[i] == remove_move) {
+        count--;
+        move_list[i] = move_list[count];
+        return;
+      }
+    }
+  }
   bool empty() const { return count == 0; }
 
   size_t size() const { return count; }

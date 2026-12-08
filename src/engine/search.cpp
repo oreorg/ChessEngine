@@ -2,6 +2,7 @@
 #include <chess/core/move_generator.h>
 #include <chess/core/position.h>
 #include <chess/engine/evaluation.h>
+#include <chess/engine/move_order.h>
 #include <chess/engine/search.h>
 #include <chess/engine/transposition_table.h>
 #include <chess/engine/uci/uci_calls.h>
@@ -13,7 +14,7 @@
 #include <vector>
 namespace engine {
 
-  void find_next_move(Position &position, MoveList &move_list, size_t current_idx) {
+  void find_next_move(Position &position, MoveList &move_list, size_t current_idx, int ply_from_root) {
     int best_score = -INF_SCORE;
     size_t best_idx = -1;
     bool found = false;
@@ -29,7 +30,7 @@ namespace engine {
           break;
         }
       }
-      int score = move_order_score(position, move_list[i]);
+      int score = move_order_score(position, move_list[i], ply_from_root);
       if (!found || score > best_score) {
         best_score = score;
         best_idx = i;
@@ -42,46 +43,46 @@ namespace engine {
     }
   }
 
-  int quiescence(Position &position, int alpha, int beta) {
-    int best_score = position.side_to_move == WHITE ? eval(position) : -eval(position);
+  // Quiescence has a bug and needs optimising TODO: add a helper function to get only captures and checks and promotions
+  int quiescence(Position &position, int alpha, int beta, U64 &nodes_searched) {
+    nodes_searched++;
 
-    int BIG_DELTA = 900;
+    int stand_pat = position.side_to_move == WHITE ? eval(position) : -eval(position);
 
-    if (best_score >= beta) return best_score;
-    if (best_score < alpha - BIG_DELTA) return alpha;
-    alpha = std::max(best_score, alpha);
+    if (stand_pat >= beta) return beta;
 
-    MoveList move_list = moves::pseudo(position);
+    alpha = std::max(stand_pat, alpha);
 
-    for (size_t i = 0; i < move_list.size(); i++) {
-      find_next_move(position, move_list, i);
-      Move move = move_list[i];
-      if (!move.is_capture() && !move.is_promotion()) continue;
+    MoveList tactical_list = moves::tactical(position);
+    for (size_t i = 0; i < tactical_list.size(); i++) {
+      find_next_move(position, tactical_list, i);
+      Move move = tactical_list[i];
       if (!position.make_move(move)) continue;
-      const int delta = BIG_DELTA + (move.is_promotion() ? 600 : 0);
-
-      if (best_score + delta < alpha) {
-        position.undo_move();
-        continue;
-      }
-
-      const int score = -quiescence(position, -beta, -alpha);
+      int score = -quiescence(position, -beta, -alpha, nodes_searched);
       position.undo_move();
 
-      best_score = std::max(score, best_score);
-      if (score >= beta) return best_score;
-      alpha = std::max(best_score, alpha);
+      if (score >= beta) {
+        return beta;
+      }
+
+      alpha = std::max(score, alpha);
     }
-    return best_score;
+    return alpha;
   }
 
-  int move_order_score(Position &position, Move move) {
+  int move_order_score(Position &position, Move move, int ply_from_root) {
     const int base_score = 100'000;
     int score = 0;
 
     if (!move.is_capture() && !move.is_promotion()) {
       if (bitboard::get_rank(move.target_square()) == 3 || bitboard::get_rank(move.target_square()) == 4) {
         score += 50;
+      }
+
+      if (ply_from_root != 0 && ply_from_root < 128) {
+        if (KillerTable[ply_from_root][0] == move) score += 600;
+        else if (KillerTable[ply_from_root][1] == move)
+          score += 500;
       }
     }
     if (move.is_promotion()) {
@@ -99,7 +100,9 @@ namespace engine {
     return score;
   }
 
-  int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched) {
+  int negamax(Position &position, int depth, int alpha, int beta, U64 &nodes_searched, int ply_from_root) {
+
+    ++nodes_searched;
 
     if (engine::stop_search.load(std::memory_order_relaxed)) return 0;
 
@@ -111,7 +114,7 @@ namespace engine {
     }
 
     if (depth == 0) {
-      return engine::quiescence(position, alpha, beta);
+      return engine::quiescence(position, alpha, beta, nodes_searched);
     }
 
     const int alpha_original = alpha;
@@ -129,8 +132,6 @@ namespace engine {
       if (tt_bound == TTBound::UPPER && tt_score <= alpha) return tt_score;
     }
 
-    ++nodes_searched;
-
     int score;
     bool has_legal_moves = false;
     MoveList legal_moves = moves::pseudo(position);
@@ -138,22 +139,22 @@ namespace engine {
     bool is_first_move = true;
 
     for (size_t i = 0; i < legal_moves.size(); i++) {
-      find_next_move(position, legal_moves, i);
+      find_next_move(position, legal_moves, i, ply_from_root);
       const Move move = legal_moves[i];
       if (!position.make_move(move)) continue;
 
       has_legal_moves = true;
       if (is_first_move) {
         // searches first move with full search window
-        score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -alpha, nodes_searched);
+        score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -alpha, nodes_searched, ply_from_root + 1);
         is_first_move = false;
       } else {
         // searches other moves with null search window
-        score = position.is_draw() ? 0 : -negamax(position, depth - 1, -alpha - 1, -alpha, nodes_searched);
+        score = position.is_draw() ? 0 : -negamax(position, depth - 1, -alpha - 1, -alpha, nodes_searched, ply_from_root + 1);
 
         // If the null window fails high, a better move was found; re-search with full window
         if (score > alpha && score < beta) {
-          score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -alpha, nodes_searched);
+          score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -alpha, nodes_searched, ply_from_root + 1);
         }
       }
       position.undo_move();
@@ -166,6 +167,9 @@ namespace engine {
       }
 
       if (alpha >= beta) {
+        if (!move.is_capture() && !move.is_promotion()) {
+          KillerTable.push_back(ply_from_root, move);
+        }
         TTEntry entry = {position.hash_key, best_move, alpha, depth, TTBound::LOWER};
         TranspositionTable.store(position.hash_key, entry.packed());
         break;
@@ -178,7 +182,7 @@ namespace engine {
       U64 king = position.piece_boards[KING + position.side_to_move * 6];
       PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
 
-      int terminal_score = position.is_square_attacked(bitboard::pop_lsb(king), opponent) ? -MATE_SCORE + (MAX_DEPTH - depth) : 0;
+      int terminal_score = position.is_square_attacked(bitboard::pop_lsb(king), opponent) ? -MATE_SCORE + ply_from_root : 0;
       TTEntry entry = {position.hash_key, best_move, terminal_score, depth, TTBound::EXACT};
       TranspositionTable.store(position.hash_key, entry.packed());
       return terminal_score;
@@ -201,11 +205,14 @@ namespace engine {
 
     engine::stop_search.store(false, std::memory_order_relaxed);
     MoveList legal_moves = moves::pseudo(engine::position);
-    U64 nodes_searched = 0;
 
+    U64 nodes_searched = 0;
     SearchResult completed_search;
     for (int depth = 1;; depth++) {
-      if (depth > MAX_DEPTH) break;
+      if (depth_limit)
+        if (depth > max_depth) break;
+
+      KillerTable.clear();
 
       int alpha = (depth == 1) ? -MATE_SCORE : completed_search.best_score - SEARCH_MARGIN;
       int beta = (depth == 1) ? MATE_SCORE : completed_search.best_score + SEARCH_MARGIN;
@@ -238,15 +245,15 @@ namespace engine {
 
           if (is_iter_first_move) {
             // searches first move with full search window
-            score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -iter_alpha, nodes_searched);
+            score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -iter_alpha, nodes_searched, 1);
             is_iter_first_move = false;
           } else {
             // searches other moves with null search window
-            score = position.is_draw() ? 0 : -negamax(position, depth - 1, -iter_alpha - 1, -iter_alpha, nodes_searched);
+            score = position.is_draw() ? 0 : -negamax(position, depth - 1, -iter_alpha - 1, -iter_alpha, nodes_searched, 1);
 
             // If the null window fails high, a better move was found; re-search with full window
             if (score > iter_alpha && score < beta) {
-              score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -iter_alpha, nodes_searched);
+              score = position.is_draw() ? 0 : -negamax(position, depth - 1, -beta, -iter_alpha, nodes_searched, 1);
             }
           }
 
@@ -267,8 +274,13 @@ namespace engine {
           if (cancelled) break;
         }
 
-        if (cancelled) break;
+        auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 
+        if (cancelled) {
+          completed_search.nodes_searched = nodes_searched;
+          completed_search.time_taken = duration;
+          break;
+        }
         if (depth != 1 && iter_best_score <= alpha) {
           alpha = iter_best_score - SEARCH_MARGIN * 2;
           continue;
@@ -279,16 +291,16 @@ namespace engine {
           continue;
         }
 
-        completed_search = SearchResult{iter_best_move, iter_best_score, depth, nodes_searched};
+        completed_search = SearchResult{iter_best_move, iter_best_score, depth, nodes_searched, duration};
 
         TTEntry root_entry = {engine::position.hash_key, iter_best_move, iter_best_score, depth, TTBound::EXACT};
         TranspositionTable.store(engine::position.hash_key, root_entry.packed());
 
-        uci::output_info(completed_search);
         break;
       }
-
       if (cancelled) break;
+
+      uci::output_info(completed_search);
     }
 
     return completed_search;

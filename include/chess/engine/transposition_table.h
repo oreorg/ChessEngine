@@ -47,33 +47,29 @@ public:
 
 class SharedTable {
   mutable std::unique_ptr<std::atomic<U64>[]> list;
-  mutable size_t count = 0;
-  mutable size_t size;
-  mutable size_t mask;
+  size_t size = 0;
+  size_t mask = 0;
 
 public:
-  void resize_mb(size_t MB) const { // Size in megabyte
+  void resize_mb(size_t MB) { // Size in megabyte
     size_t bytes = MB * 1024 * 1024;
     size = bytes / sizeof(std::atomic<U64>);
     mask = size - 1;
-    list = std::make_unique_for_overwrite<std::atomic<U64>[]>(size);
+    list = std::make_unique<std::atomic<U64>[]>(size);
   }
 
-  void store(U64 key, U64 packed_entry) const noexcept {
-    list[key & mask].store(packed_entry, std::memory_order_relaxed);
-    count += 1;
-  }
+  void store(U64 key, U64 packed_entry) const noexcept { list[key & mask].store(packed_entry, std::memory_order_relaxed); }
 
   void clear() {
-    for (auto &entry : *this) {
-      entry.store(0ULL, std::memory_order_relaxed);
+    for (size_t i = 0; i < size; i++) {
+      list[i].store(0ULL, std::memory_order_relaxed);
     }
   }
 
   U64 load(U64 key) const noexcept { return list[key & mask].load(std::memory_order_relaxed); }
 
   std::atomic<U64> *begin() { return list.get(); }
-  std::atomic<U64> *end() { return list.get() + count; }
+  std::atomic<U64> *end() { return list.get() + size; }
 
   const std::atomic<U64> *begin() const noexcept { return list.get(); }
   const std::atomic<U64> *end() const noexcept { return list.get() + size; }
