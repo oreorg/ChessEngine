@@ -9,7 +9,12 @@ out/
 .vs/
 *.vcxproj
 *.sln
+.cache/
 
 # OS files
 .DS_Store
 Thumbs.db
+
+# Device specific
+pyrightconfig.json
+games.bin

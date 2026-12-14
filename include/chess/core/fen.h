@@ -5,6 +5,7 @@
 class Position;
 
 namespace fen {
-  constexpr std::string_view STARTPOS = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  constexpr std::string_view STARTPOS =
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
   Position parse(std::string_view fen);
 } // namespace fen

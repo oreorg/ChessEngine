@@ -9,9 +9,9 @@
 #include <math.h>
 #include <sstream>
 
-Move parse_uci_move(Position &pos, std::string uci_str) {
+Move parse_uci_move(Position& pos, std::string uci_str) {
   MoveList moves = moves::pseudo(pos); // use your legal move generator
-  for (const Move &m : moves) {
+  for (const Move& m : moves) {
     if (m.to_string() == uci_str) {
       return m;
     }
@@ -35,7 +35,7 @@ namespace uci {
     }
   }
 
-  void handle_options(std::istringstream &iss) {
+  void handle_options(std::istringstream& iss) {
     std::string token;
     if (iss >> token && token == "name") {
       std::string name;
@@ -53,12 +53,12 @@ namespace uci {
 
       if (!found_value) return;
 
-      Option *option = OptionHandler::get_option(name, engine::options);
+      Option* option = OptionHandler::get_option(name, engine::options);
       std::string value;
       if (option != nullptr && (iss >> value)) {
         switch (option->type) {
         case OptionType::SPIN: {
-          const auto parsed = static_cast<size_t>(std::stoull(value));
+          const auto parsed  = static_cast<size_t>(std::stoull(value));
           const auto bounded = std::clamp(parsed, option->min, option->max);
           option->set_value(std::to_string(bounded));
           break;
@@ -89,9 +89,11 @@ namespace uci {
     }
   }
 
-  void ready_check() { std::cout << "readyok\n" << std::flush; }
+  void ready_check() {
+    std::cout << "readyok\n" << std::flush;
+  }
 
-  void update_position(std::istringstream &iss) {
+  void update_position(std::istringstream& iss) {
     std::string type;
     if (!(iss >> type)) return;
     std::string fen;
@@ -132,7 +134,7 @@ namespace uci {
     }
   }
 
-  void perft(std::istringstream &iss) {
+  void perft(std::istringstream& iss) {
     std::string type;
     if (iss >> type) {
       int depth = string_to_int(type);
@@ -140,23 +142,27 @@ namespace uci {
     }
   }
 
-  void search(std::istringstream &iss) {
+  void search(std::istringstream& iss) {
     SearchResult search = engine::search();
-    Move move = search.best_move;
+    Move move           = search.best_move;
     if (move == Move(0, 0)) return;
     const int time_ms = search.time_taken > 0 ? search.time_taken : 1;
-    const int nps = search.nodes_searched * 1000 / time_ms;
+    const int nps     = search.nodes_searched * 1000 / time_ms;
 
-    std::string info = std::format("info nodes {} nps {} time {}", search.nodes_searched, nps, search.time_taken);
+    std::string info = std::format(
+      "info nodes {} nps {} time {}", search.nodes_searched, nps, search.time_taken);
     std::cout << info << std::endl;
     std::cout << "bestmove " << move.to_string() << std::endl;
   }
 
-  void stop_search() { engine::stop_search.store(true, std::memory_order_relaxed); }
+  void stop_search() {
+    engine::stop_search.store(true, std::memory_order_relaxed);
+  }
 
   void output_info(SearchResult search_result) {
-    std::string info = std::format("info depth {} score cp {} nodes {} time {} pv {}", search_result.depth, search_result.best_score,
-                                   search_result.nodes_searched, search_result.time_taken, search_result.best_move.to_string());
+    std::string info = std::format("info depth {} score cp {} nodes {} time {} pv {}",
+      search_result.depth, search_result.best_score, search_result.nodes_searched,
+      search_result.time_taken, search_result.best_move.to_string());
     std::cout << info << std::endl;
   }
 

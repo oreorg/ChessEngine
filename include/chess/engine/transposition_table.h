@@ -1,5 +1,7 @@
 #pragma once
+#include <atomic>
 #include <chess/core/move.h>
+#include <chess/core/position.h>
 #include <memory>
 
 enum class TTBound { NONE, EXACT, LOWER, UPPER };
@@ -11,13 +13,16 @@ class TTEntry {
   // Forth 8 bit is depth 0 - 255
   // Fifth 8 bit is the bound
   U64 data;
-  static constexpr uint16_t hash_signature(U64 hash) { return static_cast<uint16_t>(hash >> 48); }
+  static constexpr uint16_t hash_signature(U64 hash) {
+    return static_cast<uint16_t>(hash >> 48);
+  }
 
 public:
   constexpr TTEntry() = default;
-  constexpr TTEntry(const U64 &hash, Move &best_move, int &score, int &depth, const TTBound &bound) {
-    const U64 p_hash = hash_signature(hash);
-    const U64 p_move = static_cast<U64>(best_move.get_data());
+  constexpr TTEntry(
+    const U64& hash, Move& best_move, int& score, int& depth, const TTBound& bound) {
+    const U64 p_hash  = hash_signature(hash);
+    const U64 p_move  = static_cast<U64>(best_move.get_data());
     const U64 p_score = static_cast<U64>(score);
     const U64 p_depth = static_cast<U64>(depth);
     const U64 p_bound = static_cast<U64>(bound);
@@ -26,7 +31,9 @@ public:
 
   constexpr TTEntry(U64 packed) { data = packed; }
 
-  constexpr bool is_valid(Position &position) const { return hash_signature(position.hash_key) == hash(); }
+  constexpr bool is_valid(Position& position) const {
+    return hash_signature(position.hash_key) == hash();
+  }
 
   constexpr uint16_t hash() const { return data & 0xffff; }
 
@@ -53,12 +60,14 @@ class SharedTable {
 public:
   void resize_mb(size_t MB) { // Size in megabyte
     size_t bytes = MB * 1024 * 1024;
-    size = bytes / sizeof(std::atomic<U64>);
-    mask = size - 1;
-    list = std::make_unique<std::atomic<U64>[]>(size);
+    size         = bytes / sizeof(std::atomic<U64>);
+    mask         = size - 1;
+    list         = std::make_unique<std::atomic<U64>[]>(size);
   }
 
-  void store(U64 key, U64 packed_entry) const noexcept { list[key & mask].store(packed_entry, std::memory_order_relaxed); }
+  void store(U64 key, U64 packed_entry) const noexcept {
+    list[key & mask].store(packed_entry, std::memory_order_relaxed);
+  }
 
   void clear() {
     for (size_t i = 0; i < size; i++) {
@@ -66,13 +75,15 @@ public:
     }
   }
 
-  U64 load(U64 key) const noexcept { return list[key & mask].load(std::memory_order_relaxed); }
+  U64 load(U64 key) const noexcept {
+    return list[key & mask].load(std::memory_order_relaxed);
+  }
 
-  std::atomic<U64> *begin() { return list.get(); }
-  std::atomic<U64> *end() { return list.get() + size; }
+  std::atomic<U64>* begin() { return list.get(); }
+  std::atomic<U64>* end() { return list.get() + size; }
 
-  const std::atomic<U64> *begin() const noexcept { return list.get(); }
-  const std::atomic<U64> *end() const noexcept { return list.get() + size; }
+  const std::atomic<U64>* begin() const noexcept { return list.get(); }
+  const std::atomic<U64>* end() const noexcept { return list.get() + size; }
 };
 
 inline SharedTable TranspositionTable;

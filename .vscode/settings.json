@@ -1,7 +1,0 @@
-{
-    "cmake.sourceDirectory": "D:/Repos/ChessEngine",
-
-    "cmake.debugConfig": {
-        "externalConsole": true
-    }
-}

@@ -1,6 +1,10 @@
+#include <array>
+#include <chess/core/types.h>
+#include <chess/engine/evaluation.h>
+
 namespace engine {
   namespace pst {
-    std::array<std::array<int, 64>, 12> array{};
+    inline std::array<std::array<int, 64>, 12> array{};
     void init() {
       // clang-format off
       // MID STAGE PST

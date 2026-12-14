@@ -1,19 +1,39 @@
+---
 Language: Cpp
 BasedOnStyle: LLVM
+Standard: c++20
 
-# Vertical alignment for parameters, assignments, enums, and comments
-AlignAfterOpenBracket: Align
-AlignTrailingComments: true
-AllowShortEnumsOnASingleLine: true # Allows short enums on one line when within ColumnLimit
-
-# Basic styling settings
+# Core indentation and line budget
 IndentWidth: 2
 TabWidth: 2
+ContinuationIndentWidth: 2
 UseTab: Never
-ColumnLimit: 140
-
-# Modern C++ spacing and short-statement rules
-SpaceAfterCStyleCast: false
-AllowShortIfStatementsOnASingleLine: Always
+ColumnLimit: 90
 NamespaceIndentation: All
+
+# Braces and compact single-line statements
+BreakBeforeBraces: Attach
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
 AllowShortCaseLabelsOnASingleLine: true
+AllowShortEnumsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortBlocksOnASingleLine: Empty
+
+# Alignment for bitboards, lookup tables, and comments
+AlignArrayOfStructures: Left
+AlignConsecutiveAssignments:
+  Enabled: true
+AlignConsecutiveBitFields:
+  Enabled: true
+AlignTrailingComments: true
+AlignOperands: AlignAfterOperator
+AlignAfterOpenBracket: DontAlign
+
+# Pointer/reference placement and C++ spacing
+PointerAlignment: Left
+ReferenceAlignment: Left
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+SpacesInSquareBrackets: false
+...

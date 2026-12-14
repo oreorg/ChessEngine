@@ -8,10 +8,10 @@
 std::mutex cout_mutex;
 
 namespace Debugging {
-  U64 count_nodes(Position &pos, int depth) {
+  U64 count_nodes(Position& pos, int depth) {
     if (depth == 0) return 1ULL;
     MoveList move_list = moves::pseudo(pos);
-    U64 nodes = 0;
+    U64 nodes          = 0;
     for (const auto move : move_list) {
       if (!pos.make_move(move)) continue;
       nodes += count_nodes(pos, depth - 1);
@@ -20,7 +20,7 @@ namespace Debugging {
     return nodes;
   }
 
-  void perft(Position &pos, int depth) {
+  void perft(Position& pos, int depth) {
     if (depth == 0) return;
 
     U64 total_nodes = 0;
@@ -41,7 +41,7 @@ namespace Debugging {
       });
     }
 
-    for (auto &worker : workers) {
+    for (auto& worker : workers) {
       worker.join();
     }
 
@@ -60,8 +60,10 @@ namespace Debugging {
 
     auto end = std::chrono::high_resolution_clock::now();
 
-    // FIXED: Changed total duration to milliseconds as well, then converted to seconds for NPS
-    auto duration_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+    // FIXED: Changed total duration to milliseconds as well, then converted to seconds
+    // for NPS
+    auto duration_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
     double duration_sec = duration_ms / 1000.0;
 
     std::cout << "\nTotal Nodes: " << total_nodes << "\nDepth: " << depth;

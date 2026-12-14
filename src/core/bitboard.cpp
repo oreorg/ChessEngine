@@ -31,7 +31,7 @@ namespace bitboard {
       void knight() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
           U64 bitboard = 1ULL << square;
-          U64 attacks = 0ULL;
+          U64 attacks  = 0ULL;
 
           // KNIGHT WHEN ON LEFT SIDE
           if ((bitboard << 17) & ~FILE_A) attacks |= bitboard << 17;
@@ -50,7 +50,7 @@ namespace bitboard {
       }
       void pawn() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
-          U64 bitboard = 1ULL << square;
+          U64 bitboard      = 1ULL << square;
           U64 white_attacks = 0ULL;
           U64 black_attacks = 0ULL;
           if (bitboard << 7 & ~FILE_H) white_attacks |= bitboard << 7;
@@ -65,7 +65,7 @@ namespace bitboard {
       void king() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
           U64 bitboard = 1ULL << square;
-          U64 attacks = 0ULL;
+          U64 attacks  = 0ULL;
 
           if ((bitboard << 1) & ~FILE_A) attacks |= bitboard << 1;
           if ((bitboard << 7) & ~FILE_H) attacks |= bitboard << 7;
@@ -82,13 +82,15 @@ namespace bitboard {
       }
       void bishop() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
-          bitboard::magic::bishop.mask[square] = bitboard::attacks::relevant_sliding_mask(square, BISHOP);
+          bitboard::magic::bishop.mask[square] =
+            bitboard::attacks::relevant_sliding_mask(square, BISHOP);
         }
       }
 
       void rook() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
-          bitboard::magic::rook.mask[square] = bitboard::attacks::relevant_sliding_mask(square, ROOK);
+          bitboard::magic::rook.mask[square] =
+            bitboard::attacks::relevant_sliding_mask(square, ROOK);
         }
       }
     } // namespace initialize
@@ -102,8 +104,10 @@ namespace bitboard {
     }
 
     U64 slow(int square, U64 occupied, PieceType type) {
-      const std::array<int, 4> directions = type == BISHOP ? std::array<int, 4>{9, 7, -7, -9} : std::array<int, 4>{1, 8, -1, -8};
-      U64 attacks = 0ULL;
+      const std::array<int, 4> directions = type == BISHOP
+                                            ? std::array<int, 4>{9, 7, -7, -9}
+                                            : std::array<int, 4>{1, 8, -1, -8};
+      U64 attacks                         = 0ULL;
       for (const int direction : directions) {
         U64 bitboard = 1ULL << square;
         while ((bitboard = shift_bitboard(bitboard, direction)) != 0) {
@@ -115,7 +119,9 @@ namespace bitboard {
     }
 
     U64 relevant_sliding_mask(int square, PieceType type) {
-      const std::array<int, 4> directions = type == BISHOP ? std::array<int, 4>{9, 7, -7, -9} : std::array<int, 4>{1, 8, -1, -8};
+      const std::array<int, 4> directions = type == BISHOP
+                                            ? std::array<int, 4>{9, 7, -7, -9}
+                                            : std::array<int, 4>{1, 8, -1, -8};
 
       U64 mask = 0ULL;
       for (const int direction : directions) {
@@ -135,17 +141,21 @@ namespace bitboard {
     }
 
     U64 rook(int square, U64 occupied) {
-      const int index = ((magic::rook.mask[square] & occupied) * magic::rook.number[square]) >> magic::rook.shift[square];
+      const int index =
+        ((magic::rook.mask[square] & occupied) * magic::rook.number[square]) >>
+        magic::rook.shift[square];
       return magic::rook.attacks[square][index];
     }
 
     U64 bishop(int square, U64 occupied) {
-      const int index = ((magic::bishop.mask[square] & occupied) * magic::bishop.number[square]) >> magic::bishop.shift[square];
+      const int index =
+        ((magic::bishop.mask[square] & occupied) * magic::bishop.number[square]) >>
+        magic::bishop.shift[square];
       return magic::bishop.attacks[square][index];
     }
 
     U64 queen(int square, U64 occupied) {
-      const U64 rook = attacks::rook(square, occupied);
+      const U64 rook   = attacks::rook(square, occupied);
       const U64 bishop = attacks::bishop(square, occupied);
       return rook | bishop;
     }
@@ -154,9 +164,11 @@ namespace bitboard {
   namespace magic {
     MagicTable<512> bishop{};
     MagicTable<4096> rook{};
-    U64 generate() { return rng() & rng() & rng(); }
+    U64 generate() {
+      return rng() & rng() & rng();
+    }
 
-    void blockers(U64 mask, std::vector<U64> &blockers) {
+    void blockers(U64 mask, std::vector<U64>& blockers) {
       U64 current = 0ULL;
       do {
         blockers.push_back(current);
@@ -172,8 +184,8 @@ namespace bitboard {
 
       void bishop() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
-          const U64 mask = magic::bishop.mask[square];
-          const int bits = count_bits(mask);
+          const U64 mask              = magic::bishop.mask[square];
+          const int bits              = count_bits(mask);
           magic::bishop.shift[square] = 64 - bits;
 
           std::vector<U64> blockers;
@@ -185,14 +197,17 @@ namespace bitboard {
           }
           while (true) {
             const U64 magic = generate();
-            std::fill(std::begin(magic::bishop.attacks[square]), std::end(magic::bishop.attacks[square]), 0ULL);
+            std::fill(std::begin(magic::bishop.attacks[square]),
+              std::end(magic::bishop.attacks[square]), 0ULL);
 
             bool fail = false;
 
             for (std::size_t i = 0; i < blockers.size(); ++i) {
-              const std::size_t index = (blockers[i] * magic >> magic::bishop.shift[square]);
+              const std::size_t index =
+                (blockers[i] * magic >> magic::bishop.shift[square]);
 
-              if (magic::bishop.attacks[square][index] && magic::bishop.attacks[square][index] != attacks[i]) {
+              if (magic::bishop.attacks[square][index] &&
+                  magic::bishop.attacks[square][index] != attacks[i]) {
                 fail = true;
                 break;
               }
@@ -210,8 +225,8 @@ namespace bitboard {
 
       void rook() {
         for (int square = SQ_A1; square <= SQ_H8; square++) {
-          const U64 mask = magic::rook.mask[square];
-          const int bits = count_bits(mask);
+          const U64 mask            = magic::rook.mask[square];
+          const int bits            = count_bits(mask);
           magic::rook.shift[square] = 64 - bits;
 
           std::vector<U64> blockers;
@@ -223,14 +238,17 @@ namespace bitboard {
           }
           while (true) {
             const U64 magic = bitboard::magic::generate();
-            std::fill(std::begin(magic::rook.attacks[square]), std::end(magic::rook.attacks[square]), 0ULL);
+            std::fill(std::begin(magic::rook.attacks[square]),
+              std::end(magic::rook.attacks[square]), 0ULL);
 
             bool fail = false;
 
             for (std::size_t i = 0; i < blockers.size(); i++) {
-              const std::size_t index = (blockers[i] * magic >> magic::rook.shift[square]);
+              const std::size_t index =
+                (blockers[i] * magic >> magic::rook.shift[square]);
 
-              if (magic::rook.attacks[square][index] && magic::rook.attacks[square][index] != attacks[i]) {
+              if (magic::rook.attacks[square][index] &&
+                  magic::rook.attacks[square][index] != attacks[i]) {
                 fail = true;
                 break;
               }
