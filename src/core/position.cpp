@@ -1,10 +1,11 @@
 #include "chess/core/position.h"
 #include "chess/core/bitboard.h"
+#include "chess/core/move.h"
 #include "chess/core/types.h"
 #include "chess/core/zobrist_hash.h"
-#include "chess/engine/evaluation.h"
-#include "chess/engine/search.h"
 #include <bit>
+#include <cassert>
+#include <cstdlib>
 #include <unordered_map>
 
 void Position::clear() {
@@ -17,6 +18,7 @@ void Position::clear() {
       occupancies[i] = 0ULL;
     }
   }
+  accumulator.reset();
 }
 
 void Position::place_piece(PieceType piece_type, PieceColor color, int square) {
@@ -27,6 +29,9 @@ void Position::place_piece(PieceType piece_type, PieceColor color, int square) {
   bitboard::set_bit(occupancies[color], square);
   bitboard::set_bit(occupancies[BOTH], square);
   board[square] = index;
+
+  size_t feature = index * 64 + square;
+  accumulator.add_feature(feature);
 }
 
 void Position::remove_piece(int square) {
@@ -39,6 +44,14 @@ void Position::remove_piece(int square) {
   bitboard::pop_bit(occupancies[color], square);
   bitboard::pop_bit(occupancies[BOTH], square);
   board[square] = NO_PIECE_TYPE;
+
+  size_t feature = index * 64 + square;
+  accumulator.sub_feature(feature);
+}
+
+void Position::update_castling_hash(int cr, int old_cr) {
+  hash_key ^= ZOBRIST_KEYS.castling_keys[old_cr];
+  hash_key ^= ZOBRIST_KEYS.castling_keys[cr];
 }
 
 void Position::set_castling_right(uint8_t right) {
@@ -78,18 +91,15 @@ bool Position::is_square_attacked(int square, PieceColor opponent) {
   return false;
 }
 
-void Position::reset_history() {
-  half_moves = 0;
-  hash_history.clear();
-}
-
 bool Position::is_draw() {
   std::unordered_map<U64, int> repetition;
   repetition.reserve(hash_history.size());
   if (!hash_history.empty()) {
-    for (size_t i = 0; i < hash_history.size(); i++) {
-      size_t index = hash_history.size() - i - 1;
-      if (++repetition[hash_history[index]] == 3) return true;
+    size_t window =
+      std::min<size_t>(static_cast<size_t>(half_moves) + 1, hash_history.size());
+    size_t begin = hash_history.size() - window;
+    for (size_t i = begin; i < hash_history.size(); ++i) {
+      if (++repetition[hash_history[i]] == 3) return true;
     }
   }
 
@@ -110,6 +120,45 @@ bool Position::is_draw() {
   if (w_minor <= 1 && b_minor <= 1) return true;
   return false;
 }
+void Position::dump_debug_state() {
+  U64 expected_hash = ZOBRIST_KEYS.generate_from_scratch(*this);
+  if (hash_key != expected_hash) {
+    std::cout << "[DEBUG] hash unmatched current hash: " << hash_key
+              << " expected: " << expected_hash << std::endl;
+    U64 diff = expected_hash ^ hash_key;
+    std::cout << "[DEBUG] xor: " << diff << std::endl;
+
+    ZOBRIST_KEYS.get_hash_error(diff);
+
+    // Print board
+    std::cout << "[DEBUG] Board: " << std::endl;
+    const char* piece_repr[12] = {
+      "P", "N", "B", "R", "Q", "K", "p", "n", "b", "r", "q", "k"};
+    for (int rank = 7; rank >= 0; --rank) {
+      for (int file = 0; file < 8; ++file) {
+        int idx   = rank * 8 + file;
+        int piece = board[idx];
+        if (piece == NO_PIECE_TYPE)
+          std::cout << ".";
+        else
+          std::cout << piece_repr[piece];
+        std::cout << " ";
+      }
+      std::cout << std::endl;
+    }
+    // Print castling rights, en passant, side to move
+    std::cout << "[DEBUG] Castling rights: " << (int)castling_rights << std::endl;
+    std::cout << "[DEBUG] En passant square: " << en_passant_square << std::endl;
+    std::cout << "[DEBUG] Side to move: " << (side_to_move == WHITE ? "WHITE" : "BLACK")
+              << std::endl;
+    Move move = history.back().move;
+
+    std::cout << "square: " << move.square() << "target: " << move.target_square()
+              << std::endl;
+
+    std::abort();
+  }
+}
 
 bool Position::make_move(Move move) {
   const int start_square       = move.square();
@@ -119,34 +168,32 @@ bool Position::make_move(Move move) {
   const PieceColor piece_color = static_cast<PieceColor>(index >= 6 ? BLACK : WHITE);
   const bool is_white          = side_to_move == WHITE;
 
+  const int old_cr = castling_rights;
+
   half_moves += 1;
-  if (board[target_square] != NO_PIECE_TYPE) reset_history();
+
   PieceType piece_type = static_cast<PieceType>(index % 6);
   UndoInfo info{move, castling_rights, en_passant_square, hash_key};
-  info.captured_piece = static_cast<PieceType>(board[target_square]);
 
-  if (move.is_promotion()) piece_type = move.promotion_piece();
-
-  hash_key ^= ZOBRIST_KEYS.side_key;
-  // removes the old enpassant_square
-  if (en_passant_square != -1) {
-    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+  if (static_cast<PieceType>(board[target_square] != NO_PIECE_TYPE)) {
+    half_moves          = 0;
+    info.captured_piece = board[target_square];
   }
+
+  if (en_passant_square != -1) hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
+
   en_passant_square = -1;
   if (piece_type == PAWN) {
-    reset_history();
-
+    half_moves    = 0;
     int direction = is_white ? 8 : -8;
     if (move_flag == MoveFlag::DOUBLE_PAWN) {
       en_passant_square = target_square - direction;
     }
     if (move_flag == MoveFlag::ENPASSANT) {
-      info.captured_piece = static_cast<PieceType>(board[target_square - direction]);
+      info.captured_piece = board[target_square - direction];
       remove_piece(target_square - direction);
     }
   }
-
-  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
 
   // Checking for King Special Moves
   if (piece_type == KING) {
@@ -178,36 +225,41 @@ bool Position::make_move(Move move) {
     if (start_square == SQ_H8) castling_rights &= ~BLACK_KING_SIDE;
     if (start_square == SQ_A8) castling_rights &= ~BLACK_QUEEN_SIDE;
   }
-  if (board[target_square] % 6 == ROOK) {
-    if (target_square == SQ_H1) castling_rights &= ~WHITE_KING_SIDE;
-    if (target_square == SQ_A1) castling_rights &= ~WHITE_QUEEN_SIDE;
-    if (target_square == SQ_H8) castling_rights &= ~BLACK_KING_SIDE;
-    if (target_square == SQ_A8) castling_rights &= ~BLACK_QUEEN_SIDE;
+
+  if (board[target_square] != NO_PIECE_TYPE) {
+    if (board[target_square] % 6 == ROOK) {
+      if (target_square == SQ_H1) castling_rights &= ~WHITE_KING_SIDE;
+      if (target_square == SQ_A1) castling_rights &= ~WHITE_QUEEN_SIDE;
+      if (target_square == SQ_H8) castling_rights &= ~BLACK_KING_SIDE;
+      if (target_square == SQ_A8) castling_rights &= ~BLACK_QUEEN_SIDE;
+    }
   }
 
-  hash_key ^= ZOBRIST_KEYS.castling_keys[castling_rights];
-
-  // assign the new one;
-  if (en_passant_square != -1) {
-    hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
-  }
+  if (move.is_promotion()) piece_type = move.promotion_piece();
 
   remove_piece(target_square);
   remove_piece(start_square);
   place_piece(piece_type, piece_color, target_square);
 
-  side_to_move      = side_to_move == WHITE ? BLACK : WHITE;
-  info.half_moves   = half_moves;
-  info.hash_history = hash_history;
+  if (en_passant_square != -1) hash_key ^= ZOBRIST_KEYS.ep_keys[en_passant_square % 8];
 
+  side_to_move = side_to_move == WHITE ? BLACK : WHITE;
+
+  info.half_moves = half_moves;
+
+  hash_key ^= ZOBRIST_KEYS.side_key;
+  update_castling_hash(castling_rights, old_cr);
   hash_history.push_back(hash_key);
   history.push_back(info);
 
   U64 king_bitboard = piece_boards[KING + piece_color * 6];
-  if (is_square_attacked(bitboard::pop_lsb(king_bitboard), side_to_move)) {
+  if (is_square_attacked(bitboard::pop_lsb(king_bitboard), side_to_move) ||
+      move == Move(0, 0)) {
     undo_move();
     return false;
   };
+
+  dump_debug_state();
   return true;
 }
 
@@ -215,6 +267,8 @@ bool Position::undo_move() {
   if (history.empty()) return false;
   UndoInfo info = history.back();
   history.pop_back();
+  hash_history.pop_back();
+
   Move move          = info.move;
   int start_square   = move.square();
   int target_square  = move.target_square();
@@ -250,10 +304,8 @@ bool Position::undo_move() {
   castling_rights   = info.castling_rights;
   en_passant_square = info.en_passant_square;
   half_moves        = info.half_moves;
-
-  hash_key     = info.hash_key;
-  hash_history = info.hash_history;
-  side_to_move = side_to_move == WHITE ? BLACK : WHITE;
+  hash_key          = info.hash_key;
+  side_to_move      = side_to_move == WHITE ? BLACK : WHITE;
 
   return true;
 }

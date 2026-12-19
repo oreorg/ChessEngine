@@ -3,8 +3,10 @@
 #include <chess/core/fen.h>
 #include <chess/core/move.h>
 #include <chess/core/types.h>
+#include <chess/engine/nnue.h>
 #include <cstdint>
 #include <vector>
+
 
 inline constexpr uint8_t WHITE_KING_SIDE  = 1ULL << 0;
 inline constexpr uint8_t WHITE_QUEEN_SIDE = 1ULL << 1;
@@ -28,19 +30,22 @@ public:
   U64 hash_key         = 0;
   std::vector<U64> hash_history;
   std::vector<UndoInfo> history;
+  nnue::Accumulator accumulator{};
 
   bool is_square_attacked(int square, PieceColor opponent);
   bool make_move(Move move);
   bool undo_move();
   bool is_draw();
   void set_castling_right(uint8_t);
+  void update_castling_hash(int cr, int old_cr);
   void set_side_to_play(PieceColor color);
+  // DEBUG
+  void dump_debug_state();
 
 private:
   friend MoveList generate_legal_moves(Position& position);
   friend Position fen::parse(std::string_view fen);
 
-  void reset_history();
   void clear();
   void place_piece(PieceType piece_type, PieceColor color, int square);
   void remove_piece(int square);

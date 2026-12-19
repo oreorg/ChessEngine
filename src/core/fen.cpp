@@ -35,7 +35,6 @@ namespace fen {
       fen.substr(active_end + 1, castling_end - active_end - 1);
 
     position.castling_rights = 0;
-    position.hash_key ^= ZOBRIST_KEYS.castling_keys[position.castling_rights];
 
     for (char right : castling) {
       switch (right) {
@@ -51,7 +50,6 @@ namespace fen {
     position.en_passant_square = -1;
     if (ep != "-") {
       position.en_passant_square = (ep[1] - '1') * 8 + (ep[0] - 'a');
-      position.hash_key ^= ZOBRIST_KEYS.ep_keys[position.en_passant_square % 8];
     }
 
     const size_t halfmove_end       = fen.find(' ', ep_end + 1);
@@ -59,6 +57,7 @@ namespace fen {
 
     std::from_chars(
       halfmove.data(), halfmove.data() + halfmove.size(), position.half_moves);
+    position.hash_key = ZOBRIST_KEYS.generate_from_scratch(position);
     position.hash_history.push_back(position.hash_key);
     return position;
   }

@@ -2,7 +2,6 @@
 #include <chess/core/bitboard.h>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 enum class MoveFlag : uint8_t {
   QUIET                = 0x0,
@@ -84,7 +83,7 @@ public:
 struct MoveList {
   Move move_list[256];
   int count = 0;
-  
+
   const Move* begin() const { return move_list; }
   Move* begin() { return move_list; }
 
@@ -122,7 +121,6 @@ struct UndoInfo {
   uint8_t castling_rights = 0;
   int en_passant_square   = -1;
   U64 hash_key;
-  std::vector<U64> hash_history{};
   int half_moves     = -1;
   int captured_piece = NO_PIECE_TYPE;
 };

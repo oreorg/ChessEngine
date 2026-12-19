@@ -1,3 +1,26 @@
+# Training data & converted datasets
+data/
+*.pgn
+*.bin
+*.npy
+*.npz
+*.parquet
+
+# Checkpoints & experiment logs
+checkpoints/
+runs/
+wandb/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.txt
+
+# Local Python / build scratch (if co-located)
+__pycache__/
+*.pyc
+.venv/
+
 # Build directories
 build/
 bin/

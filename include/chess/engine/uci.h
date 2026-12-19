@@ -4,6 +4,9 @@
 #include <string_view>
 
 namespace uci {
+
+  Move parse_move(Position& position, std::string);
+  void handle_uci_commands(std::istringstream& iss, bool& uci_mode);
   void call();
   void start_new_game();
   void ready_check();
@@ -16,6 +19,6 @@ namespace uci {
   void handle_options(std::istringstream& iss);
 
   // Debug
-  void perft(std::istringstream& iss);
   void output_info(SearchResult search_result);
+  void perft(std::istringstream& iss);
 } // namespace uci

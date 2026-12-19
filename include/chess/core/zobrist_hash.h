@@ -36,8 +36,7 @@ struct ZobristHash {
     for (int square = SQ_A1; square <= SQ_H8; square++) {
       int index = position.board[square];
       if (index == NO_PIECE_TYPE) continue;
-      PieceType piece_type = static_cast<PieceType>(index);
-      hash ^= piece_keys[piece_type][square];
+      hash ^= piece_keys[index][square];
     }
 
     if (position.side_to_move == BLACK) {
@@ -51,6 +50,34 @@ struct ZobristHash {
     hash ^= castling_keys[position.castling_rights];
 
     return hash;
+  }
+
+  inline void get_hash_error(U64 diff) {
+    std::cout << "[DEBUG] Checking for error" << std::endl;
+    for (int piece = 0; piece < 12; ++piece) {
+      for (int sq = 0; sq < 64; ++sq) {
+        if (piece_keys[piece][sq] == diff) {
+          std::cout << "[DEBUG] Mismatch is single piece key: piece=" << piece
+                    << " sq=" << sq << std::endl;
+        }
+      }
+    }
+
+    if (diff == side_key) {
+      std::cout << "[DEBUG] Mismatch is side_to_move key!" << std::endl;
+    }
+
+    for (int file = 0; file < 8; file++) {
+      if (diff == ep_keys[file]) {
+        std::cout << "[DEBUG] Mismatch is en-passant file= " << 'a' + file << std::endl;
+      }
+    }
+
+    for (int cr = 0; cr < 16; cr++) {
+      if (diff == castling_keys[cr]) {
+        std::cout << "[DEBUG] Mismatch is castling_right of " << cr << std::endl;
+      }
+    }
   }
 };
 

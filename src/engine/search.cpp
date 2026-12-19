@@ -1,13 +1,14 @@
+#include "chess/core/bitboard.h"
+#include "chess/core/types.h"
 #include <algorithm>
 #include <atomic>
 #include <chess/core/move_generator.h>
 #include <chess/core/position.h>
 #include <chess/engine/evaluation.h>
-#include <chess/engine/export_games.h>
 #include <chess/engine/move_order.h>
 #include <chess/engine/search.h>
 #include <chess/engine/transposition_table.h>
-#include <chess/engine/uci/uci_calls.h>
+#include <chess/engine/uci.h>
 #include <chrono>
 
 namespace engine {
@@ -15,7 +16,7 @@ namespace engine {
   void find_next_move(
     Position& position, MoveList& move_list, size_t current_idx, int ply_from_root) {
     int best_score  = -INF_SCORE;
-    size_t best_idx = -1;
+    size_t best_idx = current_idx;
     bool found      = false;
 
     TTEntry ttentry = TranspositionTable.load(position.hash_key);
@@ -42,25 +43,52 @@ namespace engine {
     }
   }
 
+  bool should_stop(size_t nodes_searched) {
+    if ((nodes_searched & 4095ULL) == 0) {
+      if (engine::stop_search.load(std::memory_order_relaxed)) return true;
+      if (engine::max_nodes != 0 && nodes_searched >= engine::max_nodes) {
+        engine::stop_search.store(true, std::memory_order_relaxed);
+        return true;
+      }
+      if (std::chrono::steady_clock::now() >= engine::deadline) {
+        engine::stop_search.store(true, std::memory_order_relaxed);
+        return true;
+      }
+    }
+    return false;
+  }
+
   // Quiescence has a bug and needs optimising TODO: add a helper function to get
   // only captures and checks and promotions
-  int quiescence(Position& position, int alpha, int beta, U64& nodes_searched) {
+  int quiescence(
+    Position& position, int alpha, int beta, U64& nodes_searched, int ply_from_root) {
     nodes_searched++;
 
-    if (engine::stop_search.load(std::memory_order_relaxed)) return beta;
-    int stand_pat = position.side_to_move == WHITE ? eval(position) : -eval(position);
+    if (should_stop(nodes_searched)) return 0;
 
-    if (stand_pat >= beta) return beta;
+    PieceColor opponent = position.side_to_move == WHITE ? BLACK : WHITE;
+    U64 king            = position.piece_boards[KING + position.side_to_move * 6];
+    bool in_check       = position.is_square_attacked(bitboard::pop_lsb(king), opponent);
+
+    int stand_pat =
+      position.side_to_move == WHITE ? engine::eval(position) : -engine::eval(position);
+    if (!in_check)
+      if (stand_pat >= beta) return beta;
 
     alpha = std::max(stand_pat, alpha);
 
-    MoveList tactical_list = moves::tactical(position);
-    for (size_t i = 0; i < tactical_list.size(); i++) {
-      find_next_move(position, tactical_list, i);
-      Move move = tactical_list[i];
+    MoveList move_list  = in_check ? moves::pseudo(position) : moves::tactical(position);
+    bool has_legal_move = false;
+
+    for (size_t i = 0; i < move_list.size(); i++) {
+      find_next_move(position, move_list, i);
+      Move move = move_list[i];
       if (!position.make_move(move)) continue;
-      int score = -quiescence(position, -beta, -alpha, nodes_searched);
+      has_legal_move = true;
+      int score = -quiescence(position, -beta, -alpha, nodes_searched, ply_from_root + 1);
       position.undo_move();
+
+      if (should_stop(nodes_searched)) break;
 
       if (score >= beta) {
         return beta;
@@ -68,6 +96,9 @@ namespace engine {
 
       alpha = std::max(score, alpha);
     }
+
+    if (in_check && !has_legal_move) return -MATE_SCORE + ply_from_root;
+
     return alpha;
   }
 
@@ -111,17 +142,10 @@ namespace engine {
 
     ++nodes_searched;
 
-    if (engine::stop_search.load(std::memory_order_relaxed)) return 0;
-
-    if ((nodes_searched & 4095ULL) == 0) {
-      if (std::chrono::steady_clock::now() >= engine::deadline) {
-        engine::stop_search.store(true, std::memory_order_relaxed);
-        return 0;
-      }
-    }
+    if (should_stop(nodes_searched)) return 0;
 
     if (depth == 0) {
-      return engine::quiescence(position, alpha, beta, nodes_searched);
+      return engine::quiescence(position, alpha, beta, nodes_searched, ply_from_root + 1);
     }
 
     const int alpha_original = alpha;
@@ -152,8 +176,8 @@ namespace engine {
 
       has_legal_moves  = true;
       auto search_move = [&](int window_alpha, int window_beta) {
-        return -negamax(position, depth - 1, -window_beta, -window_alpha,
-          nodes_searched, ply_from_root + 1);
+        return -negamax(position, depth - 1, -window_beta, -window_alpha, nodes_searched,
+          ply_from_root + 1);
       };
 
       if (is_first_move) {
@@ -164,26 +188,15 @@ namespace engine {
         // searches other moves with null search window
         score = search_move(alpha, alpha + 1);
 
-        // If the null window fails high, a better move was found; re-search with
-        // full window
+        // If the null window fails high, a better move was found
+        // re-search with full window
         if (score > alpha && score < beta) {
           score = search_move(alpha, beta);
         }
       }
-      // NNUE saves score and position to a record
+      position.undo_move();
 
-      Records::TrainingRecord record;
-      record.occupancies = position.occupancies[BOTH];
-      for (int i = 0; i < 16; i++)
-        ;
-      {
-      }
-      record
-          .pieces[]
-
-          position.undo_move();
-
-      if (engine::stop_search.load(std::memory_order_relaxed)) return 0;
+      if (engine::should_stop(nodes_searched)) return 0;
 
       if (score > alpha) {
         alpha     = score;
@@ -216,6 +229,7 @@ namespace engine {
       TranspositionTable.store(position.hash_key, entry.packed());
       return terminal_score;
     }
+
     const TTBound bound = alpha <= alpha_original ? TTBound::UPPER
                         : alpha >= beta_original  ? TTBound::LOWER
                                                   : TTBound::EXACT;
@@ -226,12 +240,13 @@ namespace engine {
     return alpha;
   }
 
-  SearchResult search() {
+  SearchResult search(Position& position) {
     auto start       = std::chrono::steady_clock::now();
     engine::deadline = start + MAX_SEARCH_TIME - SEARCH_TIME_MARGIN;
 
     engine::stop_search.store(false, std::memory_order_relaxed);
-    MoveList legal_moves = moves::pseudo(engine::position);
+
+    MoveList legal_moves = moves::pseudo(position);
 
     U64 nodes_searched = 0;
     SearchResult completed_search;
@@ -244,19 +259,11 @@ namespace engine {
       int alpha =
         (depth == 1) ? -MATE_SCORE : completed_search.best_score - SEARCH_MARGIN;
       int beta = (depth == 1) ? MATE_SCORE : completed_search.best_score + SEARCH_MARGIN;
-      bool cancelled = false;
 
-      if (engine::stop_search.load(std::memory_order_relaxed) ||
-          std::chrono::steady_clock::now() >= deadline) {
-        cancelled = true;
-        break;
-      }
+      if (should_stop(nodes_searched)) break;
 
       while (true) {
-        if (engine::stop_search.load(std::memory_order_relaxed)) {
-          cancelled = true;
-          break;
-        }
+        if (should_stop(nodes_searched)) break;
 
         int iter_best_score = -INF_SCORE;
         Move iter_best_move{0, 0};
@@ -265,15 +272,15 @@ namespace engine {
         bool is_iter_first_move = true;
 
         for (size_t i = 0; i < legal_moves.size(); i++) {
-          find_next_move(engine::position, legal_moves, i);
+          find_next_move(position, legal_moves, i);
           Move move = legal_moves[i];
 
-          if (!engine::position.make_move(move)) continue;
+          if (!position.make_move(move)) continue;
           int score;
 
           auto search_move = [&](int window_alpha, int window_beta) {
-            return -negamax(engine::position, depth - 1, -window_beta, -window_alpha,
-              nodes_searched, 1);
+            return -negamax(
+              position, depth - 1, -window_beta, -window_alpha, nodes_searched, 1);
           };
           if (is_iter_first_move) {
             // searches first move with full search window
@@ -290,12 +297,9 @@ namespace engine {
             }
           }
 
-          engine::position.undo_move();
+          position.undo_move();
 
-          if (engine::stop_search.load(std::memory_order_relaxed)) {
-            cancelled = true;
-            break;
-          }
+          if (should_stop(nodes_searched)) break;
 
           if (score > iter_best_score) {
             iter_best_score = score;
@@ -304,14 +308,14 @@ namespace engine {
 
           iter_alpha = std::max(score, iter_alpha);
 
-          if (cancelled) break;
+          if (should_stop(nodes_searched)) break;
         }
 
         auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(
           std::chrono::steady_clock::now() - start)
                           .count();
 
-        if (cancelled) {
+        if (should_stop(nodes_searched)) {
           completed_search.nodes_searched = nodes_searched;
           completed_search.time_taken     = duration;
           break;
@@ -330,15 +334,15 @@ namespace engine {
         completed_search =
           SearchResult{iter_best_move, iter_best_score, depth, nodes_searched, duration};
 
-        TTEntry root_entry = {engine::position.hash_key, iter_best_move, iter_best_score,
-          depth, TTBound::EXACT};
-        TranspositionTable.store(engine::position.hash_key, root_entry.packed());
+        TTEntry root_entry = {
+          position.hash_key, iter_best_move, iter_best_score, depth, TTBound::EXACT};
+        TranspositionTable.store(position.hash_key, root_entry.packed());
 
         break;
       }
-      if (cancelled) break;
+      if (should_stop(nodes_searched)) break;
 
-      uci::output_info(completed_search);
+      // uci::output_info(completed_search);
     }
 
     return completed_search;
